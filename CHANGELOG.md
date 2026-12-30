@@ -6,6 +6,69 @@ All notable changes to IntraWatch are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] - 2026-12-30
+
+A security release: updated dependencies, limits on the live-update
+websocket server, a tighter check network policy and a cleaner, traceable
+image. No database migration; 1.4.1 can be restored by switching the image
+back. Update soon.
+
+### Security
+
+- PHP dependencies are updated within their existing version ranges
+  (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
+  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7);
+  `composer audit` reports no advisories. The 27 high-severity advisories
+  fixed are PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs and PKSA-vkg8-98zx-4wms
+  (email-validator, which checks the recipients of email channels and
+  invitations), PKSA-7567-ypy7-f3yn / CVE-2026-142610 (framework),
+  PKSA-1hwp-1kw4-h5vb (Reverb, scaling mode only), PKSA-m2sm-vwsc-j9wy
+  (Guzzle), CVE-2026-149628, CVE-2026-149603 and CVE-2026-151726
+  (HttpFoundation), CVE-2026-149617 and CVE-2026-133743 (HttpKernel),
+  CVE-2026-149604, CVE-2026-149605 and CVE-2026-149606 (Mime),
+  CVE-2026-133761, CVE-2026-151725, CVE-2026-149613, CVE-2026-149614,
+  CVE-2026-149609 and CVE-2026-149611 (Serializer), and seven in the passkey
+  packages (PKSA-ktqk-pv7f-ynkv, PKSA-wc8v-81qh-4vd5, PKSA-378j-s2kq-5433,
+  PKSA-51x2-hcjg-hjwy, PKSA-73wk-b4rq-m6qs, PKSA-dns6-y2zs-tvqb,
+  PKSA-rw88-g4yh-mc3d), which IntraWatch does not run because passkeys are
+  not enabled. The rest were not all analysed one by one; treat them as
+  relevant.
+- The live-update websocket server accepts at most 500 connections and 20
+  channels per connection by default (`REVERB_APP_MAX_CONNECTIONS`,
+  `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`) and runs with its own memory
+  limit (`REVERB_MEMORY_LIMIT`, 256M), so a flood of websocket clients can
+  no longer exhaust it or the container. Publishing a live update gives up
+  after 5 seconds (`REVERB_PUBLISH_TIMEOUT`).
+- Checks no longer reach an address through the IPv6 forms that embed it
+  (SIIT, local-use NAT64 and Teredo) when that address is blocked, and
+  `0.0.0.0` and `::` count as loopback, so blocking `127.0.0.0/8` or `::1`
+  covers them. The Azure WireServer (`168.63.129.16`) joins the cloud
+  metadata endpoints that are always blocked.
+- The admin interface's translation and build libraries are updated
+  (vue-i18n 11.7, Vite 7.3.8).
+
+### Docker image
+
+- Built on PHP 8.5.14 and FrankenPHP 1.14.3. Every base image is pinned to a
+  digest, and the image is built from a clean export of the release commit:
+  the 1.4.1 image also contained local development files (no secrets), which
+  are gone. `org.opencontainers.image.revision` and `created` name the
+  commit; the image carries an SBOM and build provenance (not signed yet).
+- The websocket server gets more start attempts, so crashing it cannot stop
+  the container.
+
+### Documentation
+
+- Corrected: an outage of an external MySQL or PostgreSQL database currently
+  stops the container (to be fixed in 1.4.3); the image has no Redis client;
+  a notification send is attempted 5 times in all; Uptime Kuma push tokens
+  are kept when they are 32 to 48 characters; invitations need a real mailer.
+- New: the quick start sets `APP_URL`, a consistent backup procedure, the
+  `ping` setting for rootless Docker, imported Kuma monitors start checking at
+  once unless imported paused, the multi-host shard caveats, and the new
+  Security and Known limitations sections, with [SECURITY.md](SECURITY.md)
+  and [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## [1.4.1] - 2026-11-21
 
 The app now carries the same mark as its website, intrawatch.eu.

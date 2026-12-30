@@ -8,6 +8,72 @@ Az IntraWatch minden lényeges változása itt olvasható. A formátum a
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ajánlását követi, a
 verziószámozás pedig a [Semantic Versioning](https://semver.org/) szabályait.
 
+## [1.4.2] - 2026-12-30
+
+Biztonsági kiadás: frissített függőségek, korlátok az élő frissítések
+websocket-szerverén, szigorúbb ellenőrzési hálózati szabályok és tisztább,
+visszakövethető image. Adatbázis-migráció nincs; az 1.4.1 az image
+visszacserélésével visszaállítható. Mielőbbi frissítés ajánlott.
+
+### Biztonság
+
+- A PHP-függőségek a meglévő verziótartományokon belül frissültek
+  (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
+  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7); a
+  `composer audit` nem jelez advisoryt. A javított 27 magas súlyosságú
+  advisory: PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs és PKSA-vkg8-98zx-4wms
+  (email-validator, amely az e-mail csatornák és a meghívók címzettjeit
+  ellenőrzi), PKSA-7567-ypy7-f3yn / CVE-2026-142610 (framework),
+  PKSA-1hwp-1kw4-h5vb (Reverb, csak scaling módban), PKSA-m2sm-vwsc-j9wy
+  (Guzzle), CVE-2026-149628, CVE-2026-149603 és CVE-2026-151726
+  (HttpFoundation), CVE-2026-149617 és CVE-2026-133743 (HttpKernel),
+  CVE-2026-149604, CVE-2026-149605 és CVE-2026-149606 (Mime),
+  CVE-2026-133761, CVE-2026-151725, CVE-2026-149613, CVE-2026-149614,
+  CVE-2026-149609 és CVE-2026-149611 (Serializer), valamint hét a passkey-
+  csomagokban (PKSA-ktqk-pv7f-ynkv, PKSA-wc8v-81qh-4vd5, PKSA-378j-s2kq-5433,
+  PKSA-51x2-hcjg-hjwy, PKSA-73wk-b4rq-m6qs, PKSA-dns6-y2zs-tvqb,
+  PKSA-rw88-g4yh-mc3d), amelyeket az IntraWatch nem futtat, mert a passkey
+  nincs bekapcsolva. A többit nem elemeztük egyenként; tekintse őket
+  relevánsnak.
+- Az élő frissítések websocket-szervere alapértelmezésben legfeljebb 500
+  kapcsolatot és kapcsolatonként 20 csatornát fogad
+  (`REVERB_APP_MAX_CONNECTIONS`, `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`), és
+  saját memóriakorláttal fut (`REVERB_MEMORY_LIMIT`, 256M), így websocket-
+  kliensek tömege már nem tudja kimeríteni sem őt, sem a konténert. Egy élő
+  frissítés továbbítása 5 másodperc után feladja (`REVERB_PUBLISH_TIMEOUT`).
+- Az ellenőrzések nem érnek el egy tiltott címet az azt beágyazó IPv6
+  formákon (SIIT, helyi NAT64, Teredo) keresztül sem, a `0.0.0.0` és a `::`
+  pedig loopbacknek számít, így a `127.0.0.0/8` vagy a `::1` tiltása őket is
+  lefedi. Az Azure WireServer (`168.63.129.16`) bekerült a mindig tiltott
+  felhős metaadat-végpontok közé.
+- Frissültek az admin felület fordítási és build-könyvtárai (vue-i18n 11.7,
+  Vite 7.3.8).
+
+### Docker-image
+
+- PHP 8.5.14 és FrankenPHP 1.14.3 alapon készül. Minden alap-image digesthez
+  rögzített, és az image a kiadási commit tiszta exportjából épül: az 1.4.1-es
+  image helyi fejlesztői fájlokat is tartalmazott (titkot nem), ezek
+  eltűntek. Az `org.opencontainers.image.revision` és `created` a commitot
+  nevezi meg; az image SBOM-ot és build-provenance-t visz (aláírás még
+  nincs).
+- A websocket-szerver több indítási kísérletet kap, így a leállítása nem
+  állíthatja le a konténert.
+
+### Dokumentáció
+
+- Javítva: egy külső MySQL- vagy PostgreSQL-adatbázis kiesése jelenleg
+  leállítja a konténert (javítás az 1.4.3-ban); az image-ben nincs Redis-
+  kliens; egy értesítést összesen 5-ször próbál elküldeni; az Uptime Kuma
+  push tokenek 32–48 karakter esetén maradnak meg; a meghívókhoz valódi
+  levelező kell.
+- Új: a gyorsindítás beállítja az `APP_URL`-t, konzisztens mentési eljárás,
+  a `ping` beállítása rootless Dockerhez, az importált Kuma-monitorok azonnal
+  ellenőriznek, hacsak nem szüneteltetve importáljuk őket, a több hostos
+  shard-figyelmeztetések, valamint az új Biztonság és Ismert korlátok
+  szakasz, a [SECURITY.md](SECURITY.md) és a
+  [CONTRIBUTING.md](CONTRIBUTING.md) fájllal.
+
 ## [1.4.1] - 2026-11-21
 
 Az alkalmazás mostantól ugyanazt a jelet viseli, mint a weboldala, az
