@@ -12,7 +12,6 @@ use Laravel\Reverb\Protocols\Pusher\Contracts\ChannelManager;
 use Laravel\Reverb\Protocols\Pusher\Managers\ArrayChannelConnectionManager;
 use Laravel\Reverb\Protocols\Pusher\Managers\ArrayChannelManager;
 use Laravel\Reverb\Protocols\Pusher\Server;
-use Ratchet\RFC6455\Messaging\Frame;
 use Tests\TestCase;
 
 /**
@@ -122,6 +121,7 @@ class ReverbLimitsTest extends TestCase
 
         $this->assertCount(20, $connection->channels());
         $last = json_decode((string) end($connection->sent), true);
+        $this->assertIsArray($last);
         $this->assertSame('pusher:subscription_error', $last['event'] ?? null);
         $this->assertStringContainsString('LimitReached', (string) json_encode($last));
         $this->assertFalse($connection->terminated, 'an over-quota subscription is refused, the connection stays open');
@@ -189,7 +189,7 @@ class LimitsTestConnection extends Connection
         $this->sent[] = $message;
     }
 
-    public function control(string $type = Frame::OP_PING): void {}
+    public function control(string $type = ''): void {}
 
     public function terminate(): void
     {

@@ -33,7 +33,9 @@ class DockerfileTest extends TestCase
     {
         $dockerfile = $this->dockerfile();
         preg_match_all('/^FROM\s+(?:--platform=\S+\s+)?(\S+)/m', $dockerfile, $from);
-        [$name, $digest] = explode('@', end($from[1]));
+        $runtime = end($from[1]);
+        $this->assertIsString($runtime);
+        [$name, $digest] = explode('@', $runtime);
 
         $this->assertStringContainsString("org.opencontainers.image.base.name=\"docker.io/{$name}\"", $dockerfile);
         $this->assertStringContainsString("org.opencontainers.image.base.digest=\"{$digest}\"", $dockerfile);

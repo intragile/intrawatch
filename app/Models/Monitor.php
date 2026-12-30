@@ -139,7 +139,7 @@ class Monitor extends Model
     }
 
     /**
-     * @return HasOne<MonitorState, $this>
+     * @return HasOne<MonitorState, $this, MonitorState|null>
      */
     public function state(): HasOne
     {
