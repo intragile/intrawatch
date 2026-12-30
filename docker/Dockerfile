@@ -1,9 +1,13 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+
+# Every base image is pinned to the digest of its multi-platform index (tag kept for readability), so a release
+# rebuild uses exactly the bases its tests ran on. Dependabot (docker ecosystem) proposes new digests;
+# tests/Unit/DockerfileTest.php keeps the pins and the base labels below in step.
 
 # The admin single-page application, served by PHP under /admin/. Its output is static files, so it is built
 # once on the build machine's own platform: building it under emulation for every target platform is slow and
 # ran a multi-arch build out of memory.
-FROM --platform=$BUILDPLATFORM node:26-alpine AS spa
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS spa
 WORKDIR /spa
 COPY spa/package.json spa/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
@@ -11,7 +15,7 @@ COPY spa/ ./
 COPY docs/openapi.json ../docs/openapi.json
 RUN npm run build
 
-FROM composer:2 AS composer
+FROM composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e AS composer
 WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --no-scripts \
@@ -21,7 +25,7 @@ COPY . .
 RUN rm -rf spa \
     && composer dump-autoload --no-dev --optimize --no-scripts --ignore-platform-reqs
 
-FROM dunglas/frankenphp:1-php8.5
+FROM dunglas/frankenphp:1-php8.5@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb
 
 ARG APP_VERSION=dev
 # The base image carries its own revision, creation time and URL; they are set here so the image describes
@@ -36,7 +40,9 @@ LABEL org.opencontainers.image.title="IntraWatch" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.created="${BUILD_DATE}"
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.base.name="docker.io/dunglas/frankenphp:1-php8.5" \
+      org.opencontainers.image.base.digest="sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb"
 
 # The command-line SAPI reads php-cli.ini instead of php.ini: queue workers (the import job on the long queue) and
 # the command-line importer get a 512M memory limit, while web requests keep the production default.
