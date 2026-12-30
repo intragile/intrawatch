@@ -53,8 +53,8 @@ Tests must not contact hosts on the internet: use the local fixtures in
 
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/)
   (`fix(alerting): ...`, `docs(readme): ...`), in English, explaining why the
-  change is made. Commit messages and files carry no tool attribution
-  trailers or "generated with" lines (the release checklist checks this).
+  change is made. Commit messages and files name no tool as author or
+  co-author (the release checklist checks this).
 - **Documentation:** every Markdown file in the repository starts with the
   maintainer line under its title and ends with it (see this file). User-facing
   changes get an entry in [CHANGELOG.md](CHANGELOG.md) and, in step, in
