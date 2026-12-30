@@ -32,7 +32,9 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
    php artisan manual:check   # expect: Manual OK (exit 0)
    ```
 
-2. **Three-database suite** (SQLite, MySQL 8.4, PostgreSQL 16).
+2. **Three-database suite** (SQLite, MySQL 8.4, PostgreSQL 16 and 17). Run
+   it on a clean export of the release commit (`git archive`), not in a
+   working copy with local changes.
 
    ```bash
    php artisan test                                                   # SQLite
@@ -44,7 +46,7 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
 
    Expect `Tests: ... passed` and no failures on each.
 
-3. **Static analysis.**
+3. **Static analysis**, also without a local `.env` (CI has none).
 
    ```bash
    composer analyse          # expect: [OK] No errors
@@ -90,30 +92,34 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
    timeout 900 bash spa/e2e/run.sh   # expect exit 0
    ```
 
-9. **Multi-arch build and per-platform smoke.** The build writes
-   `build/intrawatch-1.0.0.oci.tar`, prints the platforms found in its
-   `index.json` and never pushes. On an arm64 host `linux/amd64` runs under
-   QEMU emulation and takes much longer (allow up to an hour; check the build
-   output every few minutes).
+9. **Release build from the commit, and per-platform smoke.** The build
+   exports the release commit with `git archive` and builds that, so nothing
+   uncommitted reaches the image; it writes `build/intrawatch-1.0.0.oci.tar`
+   with an SBOM and provenance per platform, the extracted
+   `*.sbom.spdx.json` / `*.provenance.json` and `intrawatch-1.0.0.build.json`
+   (commit, tree, base image digests, lock hashes, index and manifest
+   digests). It never pushes. On an arm64 host `linux/amd64` runs under QEMU
+   emulation and takes much longer (allow up to an hour; check the build output
+   every few minutes).
 
    ```bash
-   scripts/build-image.sh --version 1.0.0 --load-platform linux/amd64
-   # expect: platforms linux/amd64 and linux/arm64, then an image intrawatch:1.0.0-amd64
-   SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_IMAGE=intrawatch:1.0.0-amd64 SMOKE_PORT=33300 \
+   scripts/build-image.sh --version 1.0.0 --ref v1.0.0 --load-platform linux/amd64
+   # expect: platforms linux/amd64 and linux/arm64, "SBOM ... provenance" per platform,
+   # then an image intrawatch:1.0.0-amd64 and "/app: no dot entries, tool state, .env files or private keys"
+   jq -r '.output.index_digest' build/intrawatch-1.0.0.build.json   # the digest every later step refers to
+   SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_KEEP_IMAGE=1 SMOKE_IMAGE=intrawatch:1.0.0-amd64 SMOKE_PORT=33300 \
      timeout 3600 bash tests/docker/smoke.sh --quick                    # expect: SMOKE OK (quick)
    ```
 
-   The native platform gets the full smoke test (step 7). `--quick` runs only
-   the run, monitors and checker, public status page, admin application and
-   import sections, with every timeout tripled for emulation.
+   Run the full smoke test (step 7), the end-to-end tests (step 8) and the
+   upgrade test on this loaded image (`SMOKE_SKIP_BUILD=1`, `E2E_SKIP_BUILD=1`),
+   not on a separate build, and the quick smoke test on every other platform
+   of the archive (`SMOKE_PLATFORM=linux/arm64`). Record in the release notes
+   which platforms ran natively and which under emulation.
 
-   Check that the release archive did not end up inside the image (the
-   `build/` directory is excluded in `.dockerignore`) and that the
-   application stays small:
+   Check that the image stays small:
 
    ```bash
-   docker run --rm --entrypoint sh intrawatch:1.0.0-amd64 -c 'test -e /app/build && echo present || echo absent'
-   # expect: absent
    docker run --rm --entrypoint du intrawatch:1.0.0-amd64 -sh /app
    # expect: well under 150M
    ```
@@ -134,7 +140,21 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
     git grep -inE 'co-authored-by|generated with|anthropic' -- . ':!CHANGELOG.md' ':!docs/RELEASE.md' ':!resources/psl/' || echo clean   # expect: clean (the bundled Public Suffix List names Anthropic as a registrant)
     ```
 
-12. **Every Markdown file carries the header and footer line** (under the H1 and
+12. **Security gates.**
+
+    ```bash
+    composer audit --no-dev --locked --format=json      # expect: no advisories
+    (cd spa && npm audit --omit=dev --audit-level=high) # expect: exit 0
+    trivy image --scanners vuln,secret --severity HIGH,CRITICAL intrawatch:1.0.0-amd64
+    # expect: no fixable HIGH/CRITICAL that the previous release did not have; note the rest in the release notes
+    ```
+
+    The websocket limits hold on the release image: run the maintainers'
+    websocket flood check (kept outside this repository) against the loaded
+    image on an internal Docker network, and expect the Reverb process to stay
+    below 100 MB, no Reverb restart, and checks to continue.
+
+13. **Every Markdown file carries the header and footer line** (under the H1 and
     as the last line).
 
     ```bash
@@ -165,24 +185,26 @@ irreversible or visible to others, so the owner approves it individually.
    git push origin v1.0.0
    ```
 
-4. Build and push the multi-arch image to `ghcr.io/intragile/intrawatch` and to
-   Docker Hub with the tags `1.0.0`, `1.0`, `1` and `latest`. Requires explicit
-   owner approval. The images are the ones verified in part 1, built from the
-   tagged commit.
+4. Publish **the archive that was tested** (step 9) to
+   `ghcr.io/intragile/intrawatch` and copy it to Docker Hub, with the tags
+   `1.0.0`, `1.0`, `1` and `latest`. Do not rebuild: a rebuild produces a
+   different digest from the one the tests ran on. Requires explicit owner
+   approval.
 
    ```bash
-   docker buildx build --builder intrawatch-builder --platform linux/amd64,linux/arm64 \
-     --file docker/Dockerfile --build-arg APP_VERSION=1.0.0 --push \
-     --tag ghcr.io/intragile/intrawatch:1.0.0 --tag ghcr.io/intragile/intrawatch:1.0 \
-     --tag ghcr.io/intragile/intrawatch:1 --tag ghcr.io/intragile/intrawatch:latest .
-   docker buildx build --builder intrawatch-builder --platform linux/amd64,linux/arm64 \
-     --file docker/Dockerfile --build-arg APP_VERSION=1.0.0 --push \
-     --tag intragile/intrawatch:1.0.0 --tag intragile/intrawatch:1.0 \
-     --tag intragile/intrawatch:1 --tag intragile/intrawatch:latest .
+   DIGEST="$(jq -r '.output.index_digest' build/intrawatch-1.0.0.build.json)"
+   skopeo copy --all --preserve-digests oci-archive:build/intrawatch-1.0.0.oci.tar \
+     docker://ghcr.io/intragile/intrawatch:1.0.0
+   for t in 1.0 1 latest; do docker buildx imagetools create --tag ghcr.io/intragile/intrawatch:$t ghcr.io/intragile/intrawatch:1.0.0; done
+   for t in 1.0.0 1.0 1 latest; do docker buildx imagetools create --tag intragile/intrawatch:$t ghcr.io/intragile/intrawatch:1.0.0; done
+   for r in ghcr.io/intragile/intrawatch intragile/intrawatch; do
+     docker buildx imagetools inspect "$r:1.0.0" --format '{{json .Manifest}}' | jq -r .digest   # expect: $DIGEST, twice
+   done
    ```
 
    The Docker Hub repository name and namespace must exist and match; confirm
-   them before the first push.
+   them before the first push. Put `$DIGEST` and the PHP and FrankenPHP
+   versions in the release notes.
 
 5. Publish the GitHub release for `v1.0.0` with the `## [1.0.0]` section of
    [CHANGELOG.md](../CHANGELOG.md) as its notes. Requires explicit owner approval.
