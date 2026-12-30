@@ -94,9 +94,18 @@ return [
                 )))),
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
-                'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),
+                // Limits that keep an unauthenticated client from exhausting the Reverb process (see SECURITY.md).
+                // The app key is public by design (the admin page hands it to the browser), so these must hold
+                // against anyone who can reach /app. Reverb waits on stream_select(), which cannot watch more than
+                // ~1000 sockets: without a connection limit the server exits at about 1013 connections. One admin
+                // tab uses one connection and one channel (workspace.{id}), so the defaults leave ample headroom.
+                'max_connections' => (int) env('REVERB_APP_MAX_CONNECTIONS', 500),
+                'max_channels_per_connection' => (int) env('REVERB_APP_MAX_CHANNELS_PER_CONNECTION', 20),
                 'max_message_size' => env('REVERB_APP_MAX_MESSAGE_SIZE', 10_000),
                 'accept_client_events_from' => env('REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM', 'members'),
+                // Off by default: Reverb keeps one in-memory counter per connection id for the life of the process,
+                // so with many short-lived connections the counters themselves grow; the limits above bound the
+                // cost of a flood instead. Enable it when clients outside the admin page connect.
                 'rate_limiting' => [
                     'enabled' => env('REVERB_APP_RATE_LIMITING_ENABLED', false),
                     'max_attempts' => env('REVERB_APP_RATE_LIMIT_MAX_ATTEMPTS', 60),

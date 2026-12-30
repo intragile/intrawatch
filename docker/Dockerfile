@@ -93,6 +93,7 @@ ENV APP_ENV=production \
     REVERB_HOST=127.0.0.1 \
     REVERB_PORT=8080 \
     REVERB_SCHEME=http \
+    REVERB_MEMORY_LIMIT=256M \
     XDG_CONFIG_HOME=/tmp/caddy-config \
     XDG_DATA_HOME=/tmp/caddy-data \
     CHECK_WORKERS=1 \

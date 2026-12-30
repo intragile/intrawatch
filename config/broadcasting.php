@@ -40,9 +40,14 @@ return [
                 'port' => env('REVERB_PORT', 443),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+                // Publishing goes to the Reverb process over loopback and normally takes milliseconds. The
+                // client's default of 30 s per event would let an overloaded Reverb hold the queue worker (and
+                // the alert evaluation behind it) for minutes; a broadcast that times out is logged and skipped.
+                'timeout' => (int) env('REVERB_PUBLISH_TIMEOUT', 5),
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                'connect_timeout' => 2,
             ],
         ],
 
