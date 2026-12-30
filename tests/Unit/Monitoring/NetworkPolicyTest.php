@@ -67,10 +67,10 @@ class NetworkPolicyTest extends TestCase
         }
     }
 
-    public function test_builtin_metadata_networks_are_exactly_the_six_cloud_endpoints(): void
+    public function test_builtin_metadata_networks_are_exactly_the_seven_cloud_endpoints(): void
     {
         $this->assertSame(
-            ['169.254.169.254/32', '169.254.170.2/32', '169.254.170.23/32', 'fd00:ec2::254/128', 'fd20:ce::254/128', '100.100.100.200/32'],
+            ['169.254.169.254/32', '169.254.170.2/32', '169.254.170.23/32', 'fd00:ec2::254/128', 'fd20:ce::254/128', '100.100.100.200/32', '168.63.129.16/32'],
             NetworkPolicy::METADATA_NETWORKS,
         );
     }
@@ -79,11 +79,11 @@ class NetworkPolicyTest extends TestCase
     {
         $policy = new NetworkPolicy(NetworkPolicy::METADATA_NETWORKS);
 
-        foreach (['169.254.169.254', '169.254.170.2', '169.254.170.23', 'fd00:ec2::254', 'fd20:ce::254', '100.100.100.200', '::ffff:169.254.170.2', '::ffff:100.100.100.200'] as $ip) {
+        foreach (['169.254.169.254', '169.254.170.2', '169.254.170.23', 'fd00:ec2::254', 'fd20:ce::254', '100.100.100.200', '::ffff:169.254.170.2', '::ffff:100.100.100.200', '168.63.129.16'] as $ip) {
             $this->assertFalse($policy->allows($ip), $ip);
         }
 
-        foreach (['169.254.10.10', '169.254.169.253', '169.254.170.3', '100.100.100.201', 'fd00:ec2::255', 'fe80::1'] as $ip) {
+        foreach (['169.254.10.10', '169.254.169.253', '169.254.170.3', '100.100.100.201', 'fd00:ec2::255', 'fe80::1', '168.63.129.15', '168.63.129.17'] as $ip) {
             $this->assertTrue($policy->allows($ip), $ip);
         }
     }
@@ -135,5 +135,60 @@ class NetworkPolicyTest extends TestCase
 
         $this->assertTrue($policy->allows('2001:db8::a00:1'));
         $this->assertTrue($policy->allows('64:ff9c::a00:1'));
+    }
+
+    /**
+     * The bypass forms G0 confirmed live against 1.4.1 (SEC-004, SEC-005), each checked against the built-in
+     * metadata list: SIIT, local-use NAT64 in all RFC 6052 layouts of a /48, and Teredo.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function translatedMetadataAddresses(): array
+    {
+        return [
+            'SIIT ::ffff:0:0/96' => ['::ffff:0:a9fe:a9fe'],
+            'SIIT dotted' => ['::ffff:0:169.254.169.254'],
+            'local NAT64 /96 layout' => ['64:ff9b:1::a9fe:a9fe'],
+            'local NAT64 /64 layout' => ['64:ff9b:1:0:00a9:fea9:fe00:0'],
+            'local NAT64 /56 layout' => ['64:ff9b:1:00a9:00fe:a9fe::'],
+            'local NAT64 /48 layout' => ['64:ff9b:1:a9fe:00a9:fe00::'],
+            'Teredo client 169.254.169.254' => ['2001:0:4136:e378:8000:63bf:5601:5601'],
+            'Teredo client Azure WireServer' => ['2001:0:4136:e378:8000:63bf:57c0:7eef'],
+            'SIIT Azure WireServer' => ['::ffff:0:a83f:8110'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('translatedMetadataAddresses')]
+    public function test_translation_forms_cannot_bypass_the_metadata_rule(string $ip): void
+    {
+        $this->assertFalse((new NetworkPolicy(NetworkPolicy::METADATA_NETWORKS))->allows($ip), $ip);
+    }
+
+    public function test_public_ipv4_behind_local_nat64_siit_or_teredo_stays_reachable(): void
+    {
+        $policy = new NetworkPolicy([...NetworkPolicy::METADATA_NETWORKS, '10.0.0.0/8']);
+
+        // 8.8.8.8 in each form; Teredo stores the client inverted (f7f7:f7f7).
+        foreach (['::ffff:0:808:808', '64:ff9b:1::808:808', '64:ff9b:1:808:0008:0800::', '2001:0:4136:e378:8000:63bf:f7f7:f7f7'] as $ip) {
+            $this->assertTrue($policy->allows($ip), "{$ip} embeds a public address");
+        }
+        foreach (['::ffff:0:a00:1', '64:ff9b:1::a00:1', '2001:0:4136:e378:8000:63bf:f5ff:fffe'] as $ip) {
+            $this->assertFalse($policy->allows($ip), "{$ip} embeds 10.0.0.1");
+        }
+    }
+
+    public function test_unspecified_addresses_follow_a_loopback_rule(): void
+    {
+        // SEC-004: 0.0.0.0 connects to the local host, so an operator's loopback block must cover it.
+        $loopbackBlocked = new NetworkPolicy(['127.0.0.0/8', '::1/128']);
+        foreach (['0.0.0.0', '0.0.0.1', '0.255.255.255', '::', '::ffff:0.0.0.0', '[::]'] as $ip) {
+            $this->assertFalse($loopbackBlocked->allows($ip), "{$ip} reaches the local host");
+        }
+
+        // Without a loopback rule nothing changes: local targets stay allowed by default.
+        $default = new NetworkPolicy(NetworkPolicy::METADATA_NETWORKS);
+        foreach (['0.0.0.0', '::', '127.0.0.1', '::1'] as $ip) {
+            $this->assertTrue($default->allows($ip), $ip);
+        }
     }
 }

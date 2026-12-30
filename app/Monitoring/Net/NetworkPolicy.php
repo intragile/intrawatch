@@ -25,13 +25,15 @@ final class NetworkPolicy
     /**
      * Cloud instance metadata endpoints, blocked for monitors on top of the configured list unless
      * monitoring.worker.allow_metadata (CHECK_ALLOW_METADATA) is set, and always blocked for notifications:
-     * AWS IMDS, ECS task metadata, EKS Pod Identity, AWS IMDS over IPv6, GCP metadata over IPv6 and Alibaba Cloud.
+     * AWS IMDS, ECS task metadata, EKS Pod Identity, AWS IMDS over IPv6, GCP metadata over IPv6, Alibaba Cloud and
+     * the Azure WireServer (168.63.129.16, which hands out VM configuration and extension settings).
      * The rest of 169.254.0.0/16 stays reachable for monitors, because intranet link-local devices are
-     * legitimate targets. The IPv4 entries also cover their NAT64 (64:ff9b::/96) and 6to4 (2002::/16) forms,
+     * legitimate targets. The IPv4 entries also cover every IPv6 form that embeds them (see embeddedIpv4()),
      * and CHECK_ALLOW_METADATA lifts those together with the plain IPv4 address.
      */
     public const METADATA_NETWORKS = [
         '169.254.169.254/32', '169.254.170.2/32', '169.254.170.23/32', 'fd00:ec2::254/128', 'fd20:ce::254/128', '100.100.100.200/32',
+        '168.63.129.16/32',
     ];
 
     /**
@@ -87,8 +89,10 @@ final class NetworkPolicy
 
     /**
      * Whether a connection to the address is permitted. Anything that is not an IP address is denied.
-     * A NAT64 or 6to4 address is checked both as itself, so IPv6 rules on the translation prefixes keep
-     * matching, and as the IPv4 address it embeds, so it cannot bypass an IPv4 rule.
+     * A translation address (NAT64, 6to4, SIIT, Teredo) is checked both as itself, so IPv6 rules on the
+     * translation prefixes keep matching, and as every IPv4 address it may embed, so it cannot bypass an IPv4
+     * rule. An unspecified address (0.0.0.0/8, ::) connects to the local host, so it is also checked as the
+     * loopback address: a policy that blocks 127.0.0.0/8 or ::1 then blocks it too.
      */
     public function allows(string $ip): bool
     {
@@ -97,10 +101,11 @@ final class NetworkPolicy
             return false;
         }
 
-        $candidates = [$packed];
-        $embedded = self::embeddedIpv4($packed);
-        if ($embedded !== null) {
-            $candidates[] = $embedded;
+        $candidates = [$packed, ...self::embeddedIpv4($packed)];
+        if (strlen($packed) === 4 && $packed[0] === "\0") {
+            $candidates[] = "\x7f\0\0\1";
+        } elseif ($packed === str_repeat("\0", 16)) {
+            $candidates[] = str_repeat("\0", 15)."\1";
         }
 
         foreach ($candidates as $address) {
@@ -115,27 +120,48 @@ final class NetworkPolicy
     }
 
     /**
-     * The IPv4 address embedded in a well-known-prefix NAT64 (64:ff9b::/96, last 32 bits) or a 6to4
-     * (2002::/16, bits 16-48) address. A translator or relay forwards such an address to the embedded IPv4
-     * host, so it could otherwise bypass an IPv4 rule; blocking the whole prefix instead would cut monitors
-     * off from legitimate public targets behind NAT64. This deliberately stays out of pack(), so explicit
-     * IPv6 rules on these prefixes still apply.
+     * The IPv4 addresses an IPv6 address may embed, for the translation mechanisms that forward it to that IPv4
+     * host and so could otherwise bypass an IPv4 rule. Blocking the whole prefixes instead would cut monitors off
+     * from legitimate public targets behind NAT64. This deliberately stays out of pack(), so explicit IPv6 rules
+     * on these prefixes still apply.
+     *
+     * - well-known NAT64 64:ff9b::/96 and SIIT IPv4-translated ::ffff:0:0/96: the last 32 bits;
+     * - local-use NAT64 64:ff9b:1::/48 (RFC 8215): every RFC 6052 layout a /48 can carry (/48, /56, /64, /96),
+     *   because the translator's prefix length is not visible in the address;
+     * - 6to4 2002::/16: bits 16-48;
+     * - Teredo 2001::/32: the client address, stored inverted in the last 32 bits.
+     *
+     * @return list<string>
      */
-    private static function embeddedIpv4(string $packed): ?string
+    private static function embeddedIpv4(string $packed): array
     {
         if (strlen($packed) !== 16) {
-            return null;
+            return [];
         }
 
-        if (str_starts_with($packed, "\x00\x64\xff\x9b".str_repeat("\0", 8))) {
-            return substr($packed, 12, 4);
+        if (str_starts_with($packed, "\x00\x64\xff\x9b".str_repeat("\0", 8))
+            || str_starts_with($packed, str_repeat("\0", 8)."\xff\xff\0\0")) {
+            return [substr($packed, 12, 4)];
+        }
+
+        if (str_starts_with($packed, "\x00\x64\xff\x9b\x00\x01")) {
+            return [
+                substr($packed, 6, 2).substr($packed, 9, 2),
+                substr($packed, 7, 1).substr($packed, 9, 3),
+                substr($packed, 9, 4),
+                substr($packed, 12, 4),
+            ];
         }
 
         if (str_starts_with($packed, "\x20\x02")) {
-            return substr($packed, 2, 4);
+            return [substr($packed, 2, 4)];
         }
 
-        return null;
+        if (str_starts_with($packed, "\x20\x01\x00\x00")) {
+            return [substr($packed, 12, 4) ^ "\xff\xff\xff\xff"];
+        }
+
+        return [];
     }
 
     /**
