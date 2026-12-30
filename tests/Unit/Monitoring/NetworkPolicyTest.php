@@ -4,6 +4,7 @@ namespace Tests\Unit\Monitoring;
 
 use App\Monitoring\Net\NetworkPolicy;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class NetworkPolicyTest extends TestCase
@@ -158,7 +159,7 @@ class NetworkPolicyTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('translatedMetadataAddresses')]
+    #[DataProvider('translatedMetadataAddresses')]
     public function test_translation_forms_cannot_bypass_the_metadata_rule(string $ip): void
     {
         $this->assertFalse((new NetworkPolicy(NetworkPolicy::METADATA_NETWORKS))->allows($ip), $ip);
