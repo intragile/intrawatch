@@ -43,8 +43,14 @@ services required, all state in a single volume.
 
 ```bash
 docker run -d --name intrawatch --restart unless-stopped -p 3000:3000 \
+  -e APP_URL=http://localhost:3000 \
   -v intrawatch-data:/data ghcr.io/intragile/intrawatch:latest
 ```
+
+Set `APP_URL` to the address your browser will use, for example
+`http://192.168.1.20:3000` or `https://monitor.example.com`: sign-in and the
+setup wizard only work from that origin (anything else answers `400` with
+`urn:problem:session-unavailable`).
 
 The image is published for `linux/amd64` and `linux/arm64` on the GitHub
 Container Registry (`ghcr.io/intragile/intrawatch`) and on Docker Hub
@@ -114,11 +120,21 @@ healthcheck (`/usr/local/bin/healthcheck.sh`) requires both `GET /up` to answer
 and every check worker of the container to have reported within the last 60
 seconds (`php artisan intrawatch:worker:status --local`); each step has its own
 time limit, so a stuck database marks the container unhealthy instead of
-hanging the check. While the database is unreachable the container therefore
-reports unhealthy, although the workers keep checking and buffer up to 10 000
-results until it is back. A restart discards that buffer, so do not use this
-healthcheck as a restart (liveness) trigger in an orchestrator, or give it a
-failure threshold longer than the database outages you want to ride out.
+hanging the check. Do not use this healthcheck as a restart (liveness) trigger
+in an orchestrator.
+
+**External database outages stop the container (known issue, to be fixed in
+1.4.3).** With MySQL or PostgreSQL, the queue workers exit within seconds when
+the database becomes unreachable; after three failed starts supervisord marks
+them failed and the container exits (about 10 to 15 seconds into the outage).
+Check results that the workers held in memory are lost, and with
+`--restart unless-stopped` the container keeps restarting, spending about a
+minute in its start-up migration retries each time, until the database is back.
+During that time the admin interface, the API and the status pages (including
+their cached copies) are not served. Monitoring resumes on its own once the
+database is reachable again. The default SQLite database is not affected. If
+the status page must stay reachable while the database is down, serve a copy
+of it from somewhere else for now.
 
 ### Admin
 
@@ -185,8 +201,10 @@ included) and 10 per minute per user. The audit log records
 
 The email is queued (regular queue worker, see [Queues](#queues)) and sent by
 the application mailer, so invitations need working `MAIL_*` settings (see
-[Channels](#channels)); the default mailer, `log`, only writes the email to
-the container log. Adding a user to a workspace directly is only possible on
+[Channels](#channels)). With the default mailer, `log`, nothing is sent: it
+logs the email at the `debug` level, which the image's default `LOG_LEVEL=info`
+drops, so neither the invitation nor a password-reset email shows up anywhere.
+Set `MAIL_MAILER=smtp` and the other `MAIL_*` values before inviting people. Adding a user to a workspace directly is only possible on
 the command line (`intrawatch:user:create --owner-of=<slug>`).
 
 `WORKSPACE_CREATORS` decides who may create workspaces through the API and the
@@ -232,7 +250,22 @@ over the API yet.
 | `database.sqlite` | The database, when `DB_CONNECTION=sqlite` (default) |
 | `storage/` | Uploads (import files under `storage/app/private/imports`, kept at most 24 hours) and framework files |
 
-Back up this volume and you have backed up everything. `app.key` matters even
+Back up this volume and you have backed up everything, as long as the copy is
+consistent. The SQLite database runs in WAL mode, so copying the files of a
+running container can catch it mid-write. Either stop the container first
+(`docker stop intrawatch`, copy the volume, `docker start intrawatch`), or take
+a consistent copy of the database while it runs and back up that file together
+with `app.key` and `reverb.env`:
+
+```bash
+docker exec intrawatch php -r '(new PDO("sqlite:/data/database.sqlite"))->exec("VACUUM INTO \"/data/backup.sqlite\"");'
+docker cp intrawatch:/data/backup.sqlite ./intrawatch-backup.sqlite   # then remove /data/backup.sqlite
+```
+
+To restore, stop the container, put the copy back as `database.sqlite` (with
+the matching `app.key`) on an empty volume owned by uid 1000, and start it. With
+MySQL or PostgreSQL, use the database's own backup tool and keep `app.key`.
+`app.key` matters even
 when the database is external: it encrypts the two-factor secrets and recovery
 codes stored in the database, so a database backup without it cannot restore
 2FA logins. Logs are written to the container output (`docker logs`), not to
@@ -267,6 +300,10 @@ no `X-Powered-By` header, and every response carries
 | `SESSION_SECURE_COOKIE` | unset | Set to `true` when the instance is served over HTTPS (behind a TLS-terminating proxy), so session cookies are only sent over TLS |
 | `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET` | generated | Websocket credentials; set them (and `APP_KEY`) on every host of a multi-host deployment |
 | `REVERB_ALLOWED_ORIGINS` | empty | Host names besides the `APP_URL` host whose pages may open the websocket: comma-separated hosts without port, or patterns such as `*.example.org`; `*` allows any origin (not recommended) |
+| `REVERB_APP_MAX_CONNECTIONS` | `500` | Websocket connections the live-update server accepts; further ones are refused (Pusher error 4004); the admin interface then shows live updates as offline and reloads its lists when the window regains focus. Keep it well under 1 000: the server cannot watch more than about 1 000 sockets (see [Security](#security)) |
+| `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` | `20` | Channels one websocket connection may subscribe to; the admin interface uses one |
+| `REVERB_MEMORY_LIMIT` | `256M` | PHP memory limit of the websocket server alone; when it is reached only that server restarts |
+| `REVERB_PUBLISH_TIMEOUT` | `5` | Seconds the application waits when it hands a live update to the websocket server; a slower update is logged and skipped |
 | `WORKSPACE_CREATORS` | `owners` | Who may create workspaces: `owners`, `anyone` or `none` (see [Members and invitations](#members-and-invitations)) |
 | `INVITATIONS_PER_HOUR` | `30` | Member invitations a workspace may send per hour |
 | `STATUS_CUSTOM_DOMAINS` | empty | Host names status pages may use as custom domain; empty disables custom domains (see [Status pages](#status-pages)) |
@@ -367,6 +404,12 @@ collide on Kuma ids: the second instance's entities are reported as `existing`
 and are not created. Import them into separate workspaces, or import each
 instance from its SQLite database file instead.
 
+**Imported monitors start checking right away** and imported notification
+channels are active, unless you import paused (`--paused`, or **Import monitors
+paused** in the admin interface). Import paused when the old targets should not
+be contacted from the new host yet or should not alert twice, then resume the
+monitors once you have reviewed them.
+
 **Not migrated:** users, API keys, Docker hosts and remote browsers (counted in
 the report), minute-level history and individual heartbeats, monitor types and
 notification providers IntraWatch does not support, and manual maintenance
@@ -376,7 +419,7 @@ cannot be translated, Kuma's `conditions`) import the monitor paused or the
 channel inactive, again with a note. Nothing is dropped silently: every row
 appears in the report.
 
-**Push monitors keep their tokens** when the token is 1 to 48 letters and
+**Push monitors keep their tokens** when the token is 32 to 48 letters and
 digits and no other monitor uses it. IntraWatch also answers Kuma's push URL
 shape, `GET|POST|HEAD /api/push/<token>?status=up|down&msg=...`, so push
 clients only need the new host. Any other token is replaced by a new
@@ -422,7 +465,10 @@ configuration fields and defaults.
 `ping` needs no `NET_RAW` capability: it uses unprivileged ICMP sockets, which
 Docker allows by default (`net.ipv4.ping_group_range`). Other container
 runtimes may need that sysctl set to include uid 1000, for example
-`net.ipv4.ping_group_range=0 2147483647`.
+`--sysctl net.ipv4.ping_group_range="0 2147483647"`. Rootless Docker only
+accepts a range inside its user namespace and starts with `65534 65534`, which
+breaks `ping` monitors: use `--sysctl net.ipv4.ping_group_range="0 1000"`
+there.
 
 Checks never connect to the cloud metadata endpoints `169.254.169.254/32`,
 `169.254.170.2/32`, `169.254.170.23/32`, `fd00:ec2::254/128`,
@@ -454,7 +500,10 @@ destination changes.
 Push and cron reports are rate limited per token (120 per minute) in the
 application cache (`CACHE_STORE`, the database by default). With several
 containers behind one address, keep the cache on a store they share, such as
-the shared database or Redis, so that the limit applies across all of them.
+the shared database (`CACHE_STORE=database`, the default), so that the limit
+applies across all of them. The image has no Redis client (neither the `redis`
+PHP extension nor Predis), so `CACHE_STORE=redis` needs an image of your own
+that adds one.
 
 The `push_url` contains the push token, which is all it takes to report a
 monitor up, down or running. The API returns it only to Editors and above, and
@@ -511,7 +560,14 @@ CPU cores with less than two seconds of delay from the schedule
 To spread the checks over several hosts, every container must use the same
 external MySQL or PostgreSQL database (SQLite cannot be shared between hosts)
 and a shared cache store, all must agree on `CHECK_SHARDS_TOTAL`, and together
-they must cover every shard exactly once. For example, two hosts with two
+they must cover every shard exactly once. IntraWatch does not check this yet
+(known issue): two containers with the same shards both run them, so every
+check runs twice, and the monitors of a shard that no running container covers
+are not checked at all but keep their last status, `up` included, with no
+warning. Keep the shard settings of each host under configuration management
+and watch the worker status (`php artisan intrawatch:worker:status`).
+Several hosts also do not make the monitoring highly available: see
+[Known limitations](#known-limitations). For example, two hosts with two
 workers each:
 
 ```bash
@@ -530,8 +586,8 @@ deployments must share APP_KEY and REVERB_* (generated here: ...)` and still
 starts.
 
 On start only one host migrates a shared database at a time: the migration
-holds a lock in the cache store, which therefore must be shared (the database
-or Redis). The other hosts wait, for up to about ten minutes; then they exit
+holds a lock in the cache store, which therefore must be shared (the shared
+database, the default; the image has no Redis client). The other hosts wait, for up to about ten minutes; then they exit
 with `FATAL` and the restart policy tries again. A host killed during a
 migration leaves the lock behind for up to an hour; if no host is migrating,
 clear it with `php artisan cache:clear`. SQLite, which only one host can use,
@@ -758,9 +814,9 @@ alerts through an active channel) is suppressed: its alerts are recorded with
 
 PagerDuty, Opsgenie and webhook channels never receive digests: they always get
 one event per alert, since they deduplicate per monitor. A send times out after
-5 seconds to connect and 10 seconds in total, and failures are retried up to 5
-times (after 10, 30, 120 and 300 seconds; a `Retry-After` of up to 300 seconds
-on a 429 is honoured). A 4xx response other than 408 and 429 fails at once.
+5 seconds to connect and 10 seconds in total. A send is attempted at most 5
+times in all: the first attempt and up to 4 retries, after 10, 30, 120 and 300
+seconds (a `Retry-After` of up to 300 seconds on a 429 is honoured). A 4xx response other than 408 and 429 fails at once.
 Error text from a provider is stored with every channel secret removed.
 
 Alerts are transactional: the evaluation job is queued in the same database
@@ -1020,6 +1076,48 @@ recurring maintenance are not listed.
 groups. Feeds, the summary and the badges are cached like the page, share its
 invalidation, and are served without database queries while cached.
 
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md),
+which also lists what to set before you expose an instance or share it between
+teams. In short:
+
+- **Who can reach your internal network.** Monitors and notification channels
+  run from the IntraWatch host, so anyone who may create them (Editors and
+  above, and API tokens with `monitors:write` or `notifications:write`) can
+  make the host connect to addresses on its network and, through HTTP monitor
+  assertions such as a JSON query, read back parts of internal responses.
+  Internal targets are allowed by default because monitoring them is a main
+  use case. When the people with those roles should not see your internal
+  services, block the ranges with `CHECK_BLOCKED_NETWORKS` (see
+  [Notification targets and SSRF](#notification-targets-and-ssrf)) or run a
+  separate instance per team. Cloud metadata endpoints are always blocked.
+- **The websocket server** (`/app` on port 3000) is reachable without signing
+  in, by design: its key is public, and private channels need a signed-in
+  user. It accepts at most `REVERB_APP_MAX_CONNECTIONS` connections and
+  `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` channels per connection and runs with
+  its own memory limit, so a flood of clients costs live updates, not
+  monitoring. All connection slots can still be taken by one client; put a
+  reverse proxy with per-client connection limits in front of IntraWatch if
+  that matters to you.
+- **Behind a reverse proxy**, set `TRUSTED_PROXIES` and, with HTTPS,
+  `SESSION_SECURE_COOKIE=true`.
+
+## Known limitations
+
+These are known and tracked; the documentation above describes the current
+behavior.
+
+- **External database outages stop the container** (fixed in 1.4.3): see the
+  healthcheck paragraph in [Quick start](#quick-start).
+- **Shard settings are not validated across hosts**: duplicated shards run
+  every check twice and uncovered shards keep their monitors' last status
+  without a warning (see [Check workers and scaling](#check-workers-and-scaling)).
+  Several hosts share the load; they do not fail over for each other.
+- **The websocket server's connection limit is global**, not per client.
+- **Further user accounts are created on the command line** (see
+  [Members and invitations](#members-and-invitations)).
+
 ## Development
 
 ```bash
@@ -1033,20 +1131,29 @@ bash tests/docker/smoke.sh          # image smoke test (add --pgsql for PostgreS
 ### Building the image
 
 `scripts/build-image.sh` builds the image for several platforms into a local
-OCI archive and never pushes anything. It creates (or reuses) a buildx builder
-named `intrawatch-builder`:
+OCI archive and never pushes anything. It builds from a clean `git archive`
+export of one commit (`--ref`, default `HEAD`) in a temporary directory, so
+uncommitted, untracked and ignored files never reach the image, and labels the
+image with that commit and its commit time. It creates (or reuses) a buildx
+builder named `intrawatch-builder`; `--builder` picks another one:
 
 ```bash
-scripts/build-image.sh --version 1.4.1 --platforms linux/amd64,linux/arm64 --out build
+scripts/build-image.sh --version 1.4.2 --platforms linux/amd64,linux/arm64 --out build
 ```
 
 `--out` must be `build/` (or below it) or a directory outside the repository,
 so the archive never lands in the Docker build context; any other path exits
-with status 2. The archive is written to `build/intrawatch-<version>.oci.tar`, and the script
-lists the platforms in its `index.json` and the sizes. Add
-`--load-platform linux/amd64` to also load one platform into the local Docker
-engine as `intrawatch:<version>-amd64`. A platform that differs from the host
-runs under QEMU emulation, which can take up to an hour for the PHP extensions.
+with status 2. The archive is written to `build/intrawatch-<version>.oci.tar`
+with an SBOM and build provenance for every platform (also written next to it
+as `*.sbom.spdx.json` and `*.provenance.json`, unsigned), and
+`intrawatch-<version>.build.json` records the commit, the pinned base images,
+the lock file hashes and every output digest. Add
+`--load-platform linux/amd64` to also load the archive into the local Docker
+engine as `intrawatch:<version>-amd64` (`--image` changes the name; the image
+ID is the archive's index digest) and to check that `/app` holds no dot
+files, tool state, `.env` files or private keys. A platform that differs from
+the host runs under QEMU emulation, which can take up to an hour for the PHP
+extensions.
 
 The smoke test can run against such an image. `SMOKE_PLATFORM` passes
 `--platform` to the build and the runs, `SMOKE_SKIP_BUILD=1` uses an existing
@@ -1054,7 +1161,7 @@ The smoke test can run against such an image. `SMOKE_PLATFORM` passes
 import sections with tripled timeouts:
 
 ```bash
-SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_IMAGE=intrawatch:1.4.1-amd64 \
+SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_IMAGE=intrawatch:1.4.2-amd64 \
   bash tests/docker/smoke.sh --quick
 ```
 

@@ -47,8 +47,14 @@ konténer, külső szolgáltatás nélkül, az összes állapot egyetlen kötetb
 
 ```bash
 docker run -d --name intrawatch --restart unless-stopped -p 3000:3000 \
+  -e APP_URL=http://localhost:3000 \
   -v intrawatch-data:/data ghcr.io/intragile/intrawatch:latest
 ```
+
+Az `APP_URL` értéke az a cím legyen, amelyen a böngésződ eléri a példányt,
+például `http://192.168.1.20:3000` vagy `https://monitor.example.com`: a
+bejelentkezés és a beállítóvarázsló csak erről az originről működik (máshonnan
+`400`-as válasz jön `urn:problem:session-unavailable` hibával).
 
 A kép `linux/amd64` és `linux/arm64` platformra elérhető a GitHub Container
 Registryben (`ghcr.io/intragile/intrawatch`) és a Docker Hubon
@@ -122,13 +128,22 @@ healthcheck-je (`/usr/local/bin/healthcheck.sh`) azt követeli meg, hogy a
 `GET /up` válaszoljon, és a konténer minden ellenőrző worker-e jelentkezzen az
 elmúlt 60 másodpercben (`php artisan intrawatch:worker:status --local`); minden
 lépésnek saját időkorlátja van, így egy elakadt adatbázis nem lefagyasztja az
-ellenőrzést, hanem a konténert nem egészségesnek jelöli. Amíg az adatbázis nem
-elérhető, a konténer ezért nem egészségesnek látszik, bár a worker-ek tovább
-ellenőriznek, és legfeljebb 10 000 eredményt pufferelnek, amíg az adatbázis
-vissza nem jön. Az újraindítás eldobja ezt a puffert, ezért ne használd ezt a
-healthcheck-et újraindítási (liveness) kiváltóként egy orkesztrátorban, vagy
-állíts be neki olyan hibaküszöböt, amely hosszabb azoknál az adatbázis-
-kiesésnél, amelyeket át akarsz vészelni.
+ellenőrzést, hanem a konténert nem egészségesnek jelöli. Ne használd ezt a
+healthcheck-et újraindítási (liveness) kiváltóként egy orkesztrátorban.
+
+**Egy külső adatbázis kiesése leállítja a konténert (ismert hiba, javítás az
+1.4.3-ban).** MySQL vagy PostgreSQL esetén a queue worker-ek másodperceken belül
+kilépnek, ha az adatbázis elérhetetlenné válik; három sikertelen indítás után a
+supervisord hibásnak jelöli őket, és a konténer kilép (a kiesés kezdete után
+nagyjából 10–15 másodperccel). A worker-ek memóriájában tartott ellenőrzési
+eredmények elvesznek, és `--restart unless-stopped` mellett a konténer addig
+indul újra, mindannyiszor nagyjából egy percet töltve az indításkori
+migrációs próbálkozásokkal, amíg az adatbázis vissza nem jön. Ez idő alatt
+sem az admin felület, sem az API, sem a státuszoldalak (a gyorsítótárazott
+példányaik sem) érhetők el. Amint az adatbázis újra elérhető, a monitorozás
+magától folytatódik. Az alapértelmezett SQLite-adatbázist ez nem érinti. Ha a
+státuszoldalnak az adatbázis kiesése alatt is elérhetőnek kell lennie, egyelőre
+máshonnan szolgáld ki egy másolatát.
 
 ### Admin
 
@@ -204,8 +219,11 @@ törli.
 
 Az e-mail sorba kerül (a rendes queue worker dolgozza fel, lásd [Queue-k](#queue-k)),
 és az alkalmazás levelezője küldi el, ezért a meghívókhoz működő `MAIL_*`
-beállítások kellenek (lásd [Csatornák](#csatornák)); az alapértelmezett `log`
-levelező csak a konténer naplójába írja az e-mailt. Felhasználót közvetlenül
+beállítások kellenek (lásd [Csatornák](#csatornák)). Az alapértelmezett `log`
+levelezővel semmi nem megy ki: `debug` szinten naplózza az e-mailt, amelyet az
+image alapértelmezett `LOG_LEVEL=info` beállítása eldob, így sem a meghívó, sem
+a jelszó-visszaállító e-mail nem jelenik meg sehol. Meghívás előtt állítsd be a
+`MAIL_MAILER=smtp` és a többi `MAIL_*` értéket. Felhasználót közvetlenül
 munkaterülethez adni csak a parancssorból lehet
 (`intrawatch:user:create --owner-of=<slug>`).
 
@@ -242,7 +260,23 @@ bejelentkezések, 2FA- és jelszó-visszaállítások), munkaterület nélkül t
 | `database.sqlite` | Az adatbázis, ha a `DB_CONNECTION=sqlite` (alapértelmezett) |
 | `storage/` | Feltöltések (az importfájlok a `storage/app/private/imports` alatt, legfeljebb 24 óráig megőrizve) és keretrendszer-fájlok |
 
-Ennek a kötetnek a mentése mindent lefed. Az `app.key` akkor is számít, ha az
+Ennek a kötetnek a mentése mindent lefed, ha a másolat konzisztens. Az
+SQLite-adatbázis WAL-módban fut, ezért egy futó konténer fájljainak másolása
+írás közben kaphatja el. Vagy állítsd le előbb a konténert (`docker stop
+intrawatch`, a kötet másolása, `docker start intrawatch`), vagy futás közben
+készíts konzisztens másolatot az adatbázisról, és azt mentsd az `app.key` és a
+`reverb.env` fájllal együtt:
+
+```bash
+docker exec intrawatch php -r '(new PDO("sqlite:/data/database.sqlite"))->exec("VACUUM INTO \"/data/backup.sqlite\"");'
+docker cp intrawatch:/data/backup.sqlite ./intrawatch-backup.sqlite   # utána töröld a /data/backup.sqlite fájlt
+```
+
+Visszaállításkor állítsd le a konténert, tedd vissza a másolatot
+`database.sqlite` néven (a hozzá tartozó `app.key` fájllal) egy üres, az 1000-es
+uid tulajdonában lévő kötetre, és indítsd el. MySQL vagy PostgreSQL esetén az
+adatbázis saját mentőeszközét használd, és őrizd meg az `app.key` fájlt.
+Az `app.key` akkor is számít, ha az
 adatbázis külső: ez titkosítja az adatbázisban tárolt kétfaktoros titkokat és
 helyreállító kódokat, így az enélküli adatbázismentésből nem állíthatók vissza
 a 2FA-bejelentkezések. A naplók a konténer kimenetére kerülnek (`docker logs`),
@@ -278,6 +312,10 @@ van). A PHP nem küld `X-Powered-By` fejlécet, és minden válasz
 | `SESSION_SECURE_COOKIE` | nincs beállítva | Állítsd `true`-ra, ha a példányt HTTPS-en szolgálod ki (TLS-t lezáró proxy mögött), így a munkamenet-sütik csak TLS-en mennek át |
 | `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET` | generált | Websocket-hitelesítő adatok; több gépes telepítésnél (az `APP_KEY`-jel együtt) minden gépen állítsd be őket |
 | `REVERB_ALLOWED_ORIGINS` | üres | Az `APP_URL` hosztján kívüli hosztnevek, amelyek oldalai megnyithatják a websocketet: vesszővel elválasztott hosztok port nélkül, vagy minták, például `*.example.org`; a `*` bármely origint enged (nem ajánlott) |
+| `REVERB_APP_MAX_CONNECTIONS` | `500` | Ennyi websocket-kapcsolatot fogad az élő frissítések szervere; a továbbiakat elutasítja (4004-es Pusher-hiba), az admin felület ilyenkor offline-nak mutatja az élő frissítést, és akkor tölti újra a listáit, amikor az ablak újra fókuszba kerül. Maradjon jóval 1 000 alatt: a szerver nagyjából 1 000-nél több socketet nem tud figyelni (lásd [Biztonság](#biztonság)) |
+| `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` | `20` | Ennyi csatornára iratkozhat fel egy websocket-kapcsolat; az admin felület egyet használ |
+| `REVERB_MEMORY_LIMIT` | `256M` | Csak a websocket-szerver PHP-memóriakorlátja; ha eléri, csak ez a szerver indul újra |
+| `REVERB_PUBLISH_TIMEOUT` | `5` | Ennyi másodpercig vár az alkalmazás, amikor egy élő frissítést átad a websocket-szervernek; a lassabbat naplózza és kihagyja |
 | `WORKSPACE_CREATORS` | `owners` | Ki hozhat létre munkaterületet: `owners`, `anyone` vagy `none` (lásd [Tagok és meghívók](#tagok-és-meghívók)) |
 | `INVITATIONS_PER_HOUR` | `30` | Egy munkaterület által óránként küldhető tagmeghívók |
 | `STATUS_CUSTOM_DOMAINS` | üres | Hosztnevek, amelyeket a státuszoldalak egyedi domainként használhatnak; üresen az egyedi domainek ki vannak kapcsolva (lásd [Státuszoldalak](#státuszoldalak)) |
@@ -384,6 +422,12 @@ jelöléssel szerepelnek a jelentésben, és nem jönnek létre. Ilyenkor import
 őket külön munkaterületekbe, vagy mindegyik példányt a saját SQLite-adatbázis
 fájljából.
 
+**Az importált monitorok azonnal ellenőrizni kezdenek**, és az importált
+értesítési csatornák aktívak, hacsak nem szüneteltetve importálsz (`--paused`,
+vagy az admin felületen az **Import monitors paused** kapcsoló). Szüneteltetve
+importálj, ha a régi célokat az új gépről még nem szabad elérni, vagy nem
+szabad kétszer riasztani, és az átnézés után folytasd a monitorokat.
+
 **Nem migrálódik:** a felhasználók, API-kulcsok, Docker-hosztok és távoli
 böngészők (a jelentés megszámolja őket), a percszintű előzmények és az egyes
 heartbeatek, az IntraWatch által nem támogatott monitortípusok és értesítési
@@ -394,7 +438,7 @@ a Kuma `conditions` mezője), a monitort szüneteltetve, a csatornát inaktívan
 importálják, szintén megjegyzéssel. Semmi sem esik ki csendben: minden sor
 szerepel a jelentésben.
 
-**A push monitorok megtartják a tokenjüket**, ha a token 1–48 betűből és
+**A push monitorok megtartják a tokenjüket**, ha a token 32–48 betűből és
 számjegyből áll, és más monitor nem használja. Az IntraWatch a Kuma push-URL
 formáját is kiszolgálja, `GET|POST|HEAD /api/push/<token>?status=up|down&msg=...`,
 így a push kliensekben csak a hosztot kell cserélni. Minden más token helyett
@@ -442,7 +486,11 @@ konfigurációs mezőivel és alapértékeivel.
 A `ping`-hez nem kell `NET_RAW` képesség: jogosultság nélküli ICMP-socketeket
 használ, amelyeket a Docker alapból engedélyez (`net.ipv4.ping_group_range`).
 Más konténer-futtatókörnyezetekben szükség lehet arra, hogy ez a sysctl az
-1000-es uid-t is tartalmazza, például `net.ipv4.ping_group_range=0 2147483647`.
+1000-es uid-t is tartalmazza, például
+`--sysctl net.ipv4.ping_group_range="0 2147483647"`. A rootless Docker csak a
+saját felhasználói névterén belüli tartományt fogad el, és `65534 65534`
+értékkel indul, amellyel a `ping` monitorok nem működnek: ott a
+`--sysctl net.ipv4.ping_group_range="0 1000"` beállítást használd.
 
 Az ellenőrzések soha nem csatlakoznak a felhőplatformok metaadat-végpontjaihoz:
 `169.254.169.254/32`, `169.254.170.2/32`, `169.254.170.23/32`,
@@ -477,8 +525,10 @@ titokmezőket.
 A push és cron jelentések tokenenként korlátozottak (percenként 120) az
 alkalmazás gyorsítótárában (`CACHE_STORE`, alapból az adatbázis). Ha több
 konténer van egy cím mögött, a gyorsítótárat olyan tárolón tartsd, amelyen
-osztoznak, például a közös adatbázison vagy Redisen, hogy a korlát mindegyikükre
-együtt vonatkozzon.
+osztoznak, például a közös adatbázison (`CACHE_STORE=database`, az
+alapértelmezés), hogy a korlát mindegyikükre együtt vonatkozzon. Az image-ben
+nincs Redis-kliens (sem a `redis` PHP-bővítmény, sem a Predis), ezért a
+`CACHE_STORE=redis` csak egy saját, ezt hozzáadó image-dzsel használható.
 
 A `push_url` tartalmazza a push tokent, és ennyi elég ahhoz, hogy egy monitort
 működőnek, leállónak vagy futónak jelentsenek. Az API csak Szerkesztőknek és
@@ -540,7 +590,14 @@ Ha az ellenőrzéseket több gépre akarod szétosztani, minden konténernek ugy
 a külső MySQL- vagy PostgreSQL-adatbázist (az SQLite nem osztható meg gépek
 között) és egy közös gyorsítótár-tárolót kell használnia, mindegyiknek egyet
 kell értenie a `CHECK_SHARDS_TOTAL` értékében, és együtt pontosan egyszer kell
-lefedniük minden shardot. Például két gép két-két worker-rel:
+lefedniük minden shardot. Ezt az IntraWatch még nem ellenőrzi (ismert hiba): ha
+két konténer ugyanazokat a shardokat futtatja, minden ellenőrzés kétszer fut, a
+futó konténer által nem lefedett shard monitorjai pedig egyáltalán nem
+futnak, de figyelmeztetés nélkül megtartják utolsó állapotukat, az `up`-ot is.
+Tartsd az egyes gépek shard-beállításait konfigurációkezelésben, és figyeld a
+worker-állapotot (`php artisan intrawatch:worker:status`). Több gép a
+monitorozást sem teszi magas rendelkezésre állásúvá: lásd
+[Ismert korlátok](#ismert-korlátok). Például két gép két-két worker-rel:
 
 ```bash
 # host A runs shards 0 and 1
@@ -558,8 +615,8 @@ működnek. Külső adatbázis és generált értékek esetén a konténer a
 üzenetet naplózza, és elindul.
 
 Induláskor egy közös adatbázist egyszerre csak egy gép migrál: a migráció
-zárat tart a gyorsítótár-tárolóban, amelynek ezért közösnek kell lennie (az
-adatbázis vagy Redis). A többi gép vár, legfeljebb nagyjából tíz percig; utána
+zárat tart a gyorsítótár-tárolóban, amelynek ezért közösnek kell lennie (a közös
+adatbázis, az alapértelmezés; az image-ben nincs Redis-kliens). A többi gép vár, legfeljebb nagyjából tíz percig; utána
 `FATAL` üzenettel kilép, és az újraindítási szabály újra próbálkozik. A
 migráció közben leállított gép legfeljebb egy órára hátrahagyja a zárat; ha
 egyik gép sem migrál, töröld a `php artisan cache:clear` paranccsal. Az
@@ -796,9 +853,10 @@ leállt (és ez a csoport aktív csatornán riaszt), elnyomott: a riasztásai
 A PagerDuty, Opsgenie és webhook csatornák soha nem kapnak összefoglalót
 (digest): mindig riasztásonként egy eseményt kapnak, mert monitoronként
 deduplikálnak. Egy küldés 5 másodperc csatlakozás és összesen 10 másodperc után
-időtúllép, a hibákat legfeljebb 5-ször próbálja újra a rendszer (10, 30, 120 és
-300 másodperc után; a 429-es válasz legfeljebb 300 másodperces `Retry-After`
-értékét tiszteletben tartja). A 408-tól és 429-től eltérő 4xx válasz azonnal
+időtúllép. Egy küldést a rendszer összesen legfeljebb 5-ször kísérel meg: az
+első kísérlet után legfeljebb 4 újrapróbálással, 10, 30, 120 és 300 másodperc
+után (a 429-es válasz legfeljebb 300 másodperces `Retry-After` értékét
+tiszteletben tartja). A 408-tól és 429-től eltérő 4xx válasz azonnal
 hibának számít. A szolgáltató hibaszövege minden csatornatitok eltávolításával
 tárolódik.
 
@@ -1076,6 +1134,51 @@ csoportoknál jelenik meg. A feedek, az összefoglaló és a badge-ek a laphoz
 hasonlóan gyorsítótárazottak, ugyanazt az érvénytelenítést osztják vele, és
 gyorsítótárazott állapotban adatbázis-lekérdezés nélkül szolgálódnak ki.
 
+## Biztonság
+
+A sérülékenységeket bizalmasan jelentsd, a [SECURITY.md](SECURITY.md) szerint;
+abban az is szerepel, mit állíts be, mielőtt egy példányt kiteszel az
+internetre vagy csapatok között megosztasz. Röviden:
+
+- **Ki éri el a belső hálózatodat.** A monitorok és az értesítési csatornák az
+  IntraWatch gépéről futnak, így aki létrehozhatja őket (Editor és afölött,
+  valamint a `monitors:write` vagy `notifications:write` jogú API-tokenek), az
+  a gépet a hálózatán lévő címekre csatlakoztathatja, és a HTTP-monitorok
+  ellenőrzésein, például egy JSON-lekérdezésen keresztül visszaolvashatja a
+  belső válaszok egyes részeit. A belső célok alapból engedélyezettek, mert a
+  monitorozásuk fő felhasználási eset. Ha az ilyen szerepű emberek nem
+  láthatják a belső szolgáltatásaidat, tiltsd le a tartományokat a
+  `CHECK_BLOCKED_NETWORKS` változóval (lásd
+  [Értesítési célpontok és SSRF](#értesítési-célpontok-és-ssrf)), vagy futtass
+  csapatonként külön példányt. A felhős metaadat-végpontok mindig tiltottak.
+- **A websocket-szerver** (`/app` a 3000-es porton) bejelentkezés nélkül is
+  elérhető, szándékosan: a kulcsa nyilvános, a privát csatornákhoz pedig
+  bejelentkezett felhasználó kell. Legfeljebb `REVERB_APP_MAX_CONNECTIONS`
+  kapcsolatot és kapcsolatonként `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`
+  csatornát fogad, és saját memóriakorláttal fut, így a kliensek tömege az élő
+  frissítésekbe kerül, nem a monitorozásba. Az összes kapcsolati helyet
+  azonban egyetlen kliens is lefoglalhatja; ha ez számít, tegyél az IntraWatch
+  elé kliensenkénti kapcsolatkorlátos reverse proxyt.
+- **Reverse proxy mögött** állítsd be a `TRUSTED_PROXIES` értékét, HTTPS
+  esetén a `SESSION_SECURE_COOKIE=true` beállítást is.
+
+## Ismert korlátok
+
+Ezek ismertek és nyomon követettek; a fenti dokumentáció a jelenlegi
+viselkedést írja le.
+
+- **Egy külső adatbázis kiesése leállítja a konténert** (javítás az
+  1.4.3-ban): lásd a healthcheckről szóló bekezdést a
+  [Gyors indítás](#gyors-indítás) részben.
+- **A shard-beállításokat a gépek között semmi nem ellenőrzi**: a duplikált
+  shardok minden ellenőrzést kétszer futtatnak, a lefedetlen shardok monitorjai
+  pedig figyelmeztetés nélkül megtartják utolsó állapotukat (lásd
+  [Ellenőrző worker-ek és skálázás](#ellenőrző-worker-ek-és-skálázás)). Több
+  gép megosztja a terhelést, de nem veszi át egymás kiesését.
+- **A websocket-szerver kapcsolatkorlátja globális**, nem kliensenkénti.
+- **További felhasználói fiók csak parancssorból hozható létre** (lásd
+  [Tagok és meghívók](#tagok-és-meghívók)).
+
 ## Fejlesztés
 
 ```bash
@@ -1089,20 +1192,29 @@ bash tests/docker/smoke.sh          # image smoke test (add --pgsql for PostgreS
 ### A kép építése
 
 A `scripts/build-image.sh` több platformra építi a képet egy helyi OCI-archívumba,
-és soha nem tölt fel semmit. Létrehoz (vagy újrahasznosít) egy
-`intrawatch-builder` nevű buildx buildert:
+és soha nem tölt fel semmit. Egy commit tiszta `git archive` exportjából épít
+(`--ref`, alapból `HEAD`) egy ideiglenes könyvtárban, így nem commitolt,
+nem követett és figyelmen kívül hagyott fájl sosem kerül a képbe, a képet pedig
+ezzel a committal és annak idejével címkézi. Létrehoz (vagy újrahasznosít) egy
+`intrawatch-builder` nevű buildx buildert; a `--builder` másikat választ:
 
 ```bash
-scripts/build-image.sh --version 1.4.1 --platforms linux/amd64,linux/arm64 --out build
+scripts/build-image.sh --version 1.4.2 --platforms linux/amd64,linux/arm64 --out build
 ```
 
 A `--out` csak a `build/` (vagy alatta lévő) könyvtár, illetve a repón kívüli
 könyvtár lehet, hogy az archívum sose kerüljön a Docker build-kontextusba;
-minden más útvonal 2-es kilépési kóddal leáll. Az archívum a `build/intrawatch-<version>.oci.tar` fájlba kerül, a szkript pedig
-kilistázza az `index.json`-ban szereplő platformokat és a méreteket. A
-`--load-platform linux/amd64` kapcsolóval egy platformot a helyi Docker-motorba
-is betölthetsz `intrawatch:<version>-amd64` néven. A gazdagéptől eltérő platform
-QEMU-emuláció alatt fut, ami a PHP-bővítményeknél akár egy óráig is eltarthat.
+minden más útvonal 2-es kilépési kóddal leáll. Az archívum a
+`build/intrawatch-<version>.oci.tar` fájlba kerül, platformonként SBOM-mal és
+build-provenance-szel (mellé is kiírva `*.sbom.spdx.json` és
+`*.provenance.json` néven, aláírás nélkül), az `intrawatch-<version>.build.json`
+pedig rögzíti a commitot, a rögzített alap-image-eket, a lockfájlok hash-ét és
+minden kimeneti digestet. A `--load-platform linux/amd64` kapcsolóval az
+archívumot a helyi Docker-motorba is betöltheted `intrawatch:<version>-amd64`
+néven (a nevet a `--image` módosítja; a kép ID-ja az archívum index-digestje),
+és a szkript ellenőrzi, hogy a `/app` alatt nincs dotfájl, eszközállapot,
+`.env` fájl vagy privát kulcs. A gazdagéptől eltérő platform QEMU-emuláció
+alatt fut, ami a PHP-bővítményeknél akár egy óráig is eltarthat.
 
 A smoke teszt ilyen képen is futtatható. A `SMOKE_PLATFORM` a `--platform`
 kapcsolót adja át az építésnek és a futtatásoknak, a `SMOKE_SKIP_BUILD=1` egy
@@ -1110,7 +1222,7 @@ meglévő `SMOKE_IMAGE`-et használ, a `--quick` pedig csak a monitor-, státusz
 admin- és importszakaszt futtatja, háromszoros időkorlátokkal:
 
 ```bash
-SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_IMAGE=intrawatch:1.4.1-amd64 \
+SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_IMAGE=intrawatch:1.4.2-amd64 \
   bash tests/docker/smoke.sh --quick
 ```
 

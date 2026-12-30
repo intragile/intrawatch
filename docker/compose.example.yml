@@ -33,8 +33,12 @@ services:
       # CHECK_WORKERS: "1"
       # CHECK_SHARD_OFFSET: "0"
       # CHECK_SHARDS_TOTAL: "1"
-      # Extends the built-in cloud metadata block list, e.g. with internal ranges:
-      # CHECK_BLOCKED_NETWORKS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      # Extends the built-in cloud metadata block list. To keep monitors and notifications away from internal
+      # services (see Security in the README), block every internal range, loopback included:
+      # CHECK_BLOCKED_NETWORKS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7,0.0.0.0/8,::/128"
+      # Websocket (live update) limits, see the README configuration table:
+      # REVERB_APP_MAX_CONNECTIONS: "500"
+      # REVERB_APP_MAX_CHANNELS_PER_CONNECTION: "20"
       # CHECK_ALLOW_METADATA: "1"       # let monitors reach the cloud metadata endpoints
       # --- Outgoing e-mail: invitations, and e-mail channels without an SMTP server of their own ---
       # MAIL_MAILER: smtp
