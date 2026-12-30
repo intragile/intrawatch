@@ -11,15 +11,43 @@ class DocsTest extends TestCase
     /**
      * @return list<string> Repository-relative paths of every tracked Markdown file. The in-app user
      *                      manual (resources/manual) is product content with its own guard (manual:check).
+     *                      In a tree without git metadata (a `git archive` export, which holds only tracked
+     *                      files) the Markdown files are found on disk instead, minus installed dependencies.
      */
     private static function markdownFiles(): array
     {
         $root = dirname(__DIR__, 3);
+        if (! file_exists($root.'/.git')) {
+            return self::markdownFilesOnDisk($root);
+        }
+
         $output = [];
         exec('git -C '.escapeshellarg($root).' ls-files -z -- '.escapeshellarg('*.md').' '.escapeshellarg(':(exclude)resources/manual'), $output, $status);
         self::assertSame(0, $status, 'git ls-files failed');
 
         return array_values(array_filter(explode("\0", implode("\0", $output))));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function markdownFilesOnDisk(string $root): array
+    {
+        $skip = '#^(vendor|spa/node_modules|spa/dist|node_modules|storage|resources/manual|build)(/|$)|(^|/)\.#';
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            static fn (\SplFileInfo $file): bool => preg_match($skip, substr($file->getPathname(), strlen($root) + 1)) !== 1,
+        ));
+        foreach ($iterator as $file) {
+            /** @var \SplFileInfo $file */
+            if ($file->isFile() && str_ends_with($file->getFilename(), '.md')) {
+                $files[] = substr($file->getPathname(), strlen($root) + 1);
+            }
+        }
+        sort($files);
+
+        return $files;
     }
 
     private static function read(string $relative): string
