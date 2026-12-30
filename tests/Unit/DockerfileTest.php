@@ -40,4 +40,20 @@ class DockerfileTest extends TestCase
         $this->assertStringContainsString("org.opencontainers.image.base.name=\"docker.io/{$name}\"", $dockerfile);
         $this->assertStringContainsString("org.opencontainers.image.base.digest=\"{$digest}\"", $dockerfile);
     }
+
+    /**
+     * Build hosts with umask 0002 (and git archive, which defaults to it) produce 664/775 files; the image must not
+     * inherit them, or a process running with group 0 (as on OpenShift) could rewrite the application.
+     */
+    public function test_the_application_and_its_configuration_are_not_group_or_world_writable(): void
+    {
+        $dockerfile = $this->dockerfile();
+        $this->assertMatchesRegularExpression('/^\s+&& chmod -R go-w \/app$/m', $dockerfile);
+
+        preg_match_all('/^COPY\s+(?!--from)(.*)$/m', substr($dockerfile, (int) strrpos($dockerfile, "\nFROM ")), $copies);
+        $this->assertNotEmpty($copies[1]);
+        foreach ($copies[1] as $copy) {
+            $this->assertMatchesRegularExpression('/^--chmod=0[0-7]?[0-7][45][45] /', $copy, "runtime COPY without a fixed mode: {$copy}");
+        }
+    }
 }

@@ -21,9 +21,12 @@ COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --no-scripts \
     --prefer-dist --optimize-autoloader --ignore-platform-reqs
 COPY . .
-# The SPA sources stay out of the runtime image; only the build from the spa stage is shipped.
+# The SPA sources stay out of the runtime image; only the build from the spa stage is shipped. The modes of the
+# build context depend on the build host's umask (git archive and checkouts under umask 0002 give 664/775); the
+# application must not be writable by group or others, whatever the host.
 RUN rm -rf spa \
-    && composer dump-autoload --no-dev --optimize --no-scripts --ignore-platform-reqs
+    && composer dump-autoload --no-dev --optimize --no-scripts --ignore-platform-reqs \
+    && chmod -R go-w /app
 
 FROM dunglas/frankenphp:1-php8.5@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb
 
@@ -66,10 +69,10 @@ WORKDIR /app
 # writes bootstrap/cache and the storage directory, which is a symlink into the /data volume.
 COPY --from=composer /app /app
 COPY --from=spa /spa/dist /app/spa/dist
-COPY docker/Caddyfile /etc/caddy/Caddyfile
-COPY docker/php/intrawatch.ini /usr/local/etc/php/conf.d/zz-intrawatch.ini
-COPY docker/php/cli-umask.php /usr/local/etc/php/cli-umask.php
-COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY --chmod=0644 docker/Caddyfile /etc/caddy/Caddyfile
+COPY --chmod=0644 docker/php/intrawatch.ini /usr/local/etc/php/conf.d/zz-intrawatch.ini
+COPY --chmod=0644 docker/php/cli-umask.php /usr/local/etc/php/cli-umask.php
+COPY --chmod=0644 docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=0755 docker/supervisor-fatal-exit /usr/local/bin/supervisor-fatal-exit
 COPY --chmod=0755 docker/checker.sh /usr/local/bin/checker.sh

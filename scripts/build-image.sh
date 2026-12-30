@@ -92,7 +92,9 @@ fi
 # Clean build context: the committed tree of $COMMIT, nothing else.
 CONTEXT="$(mktemp -d "${TMPDIR:-/tmp}/intrawatch-build.XXXXXX")"
 trap 'rm -rf "$CONTEXT"' EXIT
-git archive --format=tar "$COMMIT" | tar -x -C "$CONTEXT"
+# tar.umask 0022: git archive defaults to 0002, which would make the exported files group-writable (the Dockerfile
+# also strips group/other write from /app, so a checkout under umask 0002 cannot loosen the image either).
+git -c tar.umask=0022 archive --format=tar "$COMMIT" | tar -x -C "$CONTEXT"
 echo "== context: ${COMMIT} (tree ${TREE}) exported to ${CONTEXT}"
 
 mkdir -p "$OUT"
@@ -211,11 +213,12 @@ if [[ -n "$LOAD_PLATFORM" ]]; then
     find /app -path /app/vendor -prune -o \( -name .git -o -name .claude -o -name .playwright-mcp -o -name .superpowers -o -name .ai -o -name .github \) -prune -print | sed "s/^/tool state: /"
     find /app -path /app/vendor -prune -o -name ".env*" -print | sed "s/^/env file: /"
     grep -rlIE -- "-----BEGIN ([A-Z]+ )?PRIVATE KEY-----" /app --exclude-dir=vendor 2>/dev/null | sed "s/^/private key: /"
+    find /app /etc/caddy /etc/supervisor/conf.d /usr/local/etc/php -path /app/bootstrap/cache -prune -o -path /app/storage -prune -o -perm /022 ! -type l -print | sed "s/^/group- or world-writable: /"
     true')"
   if [[ -n "$audit" ]]; then
     echo "$audit" >&2
     echo "error: the image contains files that must not ship" >&2
     exit 1
   fi
-  echo "   /app: no dot entries, tool state, .env files or private keys"
+  echo "   /app: no dot entries, tool state, .env files, private keys or group/world-writable files"
 fi
