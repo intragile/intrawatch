@@ -16,7 +16,6 @@
 **/*.oci.tar
 **/.env
 **/.env.*
-!.env.example
 .phpunit.result.cache
 .phpunit.cache
 **/node_modules

@@ -202,13 +202,14 @@ if [[ -n "$LOAD_PLATFORM" ]]; then
   docker image inspect "$tag" --platform "$LOAD_PLATFORM" --format 'image size: {{.Size}} bytes ({{.Os}}/{{.Architecture}})' 2>/dev/null \
     || docker image inspect "$tag" --format 'image size: {{.Size}} bytes ({{.Os}}/{{.Architecture}})'
 
-  # Content audit: no dot entries at the top of /app, no tool state anywhere below it, no .env and no private
-  # key outside vendor/ (some packages ship test keys).
+  # Content audit: no dot entries at the top of /app, and outside vendor/ (whose packages ship their own .github
+  # folders and test keys) no tool state, no .env file and no private key.
   echo "== auditing /app in ${tag}"
-  audit="$(timeout 300 docker run --rm --platform "$LOAD_PLATFORM" --network none --entrypoint sh "$tag" -c '
+  # shellcheck disable=SC2086 # AUDIT_DOCKER_ARGS (for example a --name and --label) is split on purpose
+  audit="$(timeout 300 docker run --rm ${AUDIT_DOCKER_ARGS:-} --platform "$LOAD_PLATFORM" --network none --entrypoint sh "$tag" -c '
     ls -A /app | grep "^\." | sed "s/^/dot entry: \/app\//"
-    find /app \( -name .git -o -name .claude -o -name .playwright-mcp -o -name .superpowers -o -name .ai -o -name .github \) -prune -print | sed "s/^/tool state: /"
-    find /app -name ".env*" ! -name .env.example -print | sed "s/^/env file: /"
+    find /app -path /app/vendor -prune -o \( -name .git -o -name .claude -o -name .playwright-mcp -o -name .superpowers -o -name .ai -o -name .github \) -prune -print | sed "s/^/tool state: /"
+    find /app -path /app/vendor -prune -o -name ".env*" -print | sed "s/^/env file: /"
     grep -rlIE -- "-----BEGIN ([A-Z]+ )?PRIVATE KEY-----" /app --exclude-dir=vendor 2>/dev/null | sed "s/^/private key: /"
     true')"
   if [[ -n "$audit" ]]; then

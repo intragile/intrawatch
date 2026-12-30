@@ -56,6 +56,7 @@ class DockerignoreTest extends TestCase
             'superpowers' => ['.superpowers/x', true],
             'git metadata' => ['.git/HEAD', true],
             'root dot file' => ['.editorconfig', true],
+            'env example (only composer create-project reads it)' => ['.env.example', true],
             'nested tool directory' => ['app/.claude/x.json', true],
             'nested editor directory' => ['spa/.vscode/settings.json', true],
             'ordinary dot file below the root' => ['bootstrap/cache/.gitignore', false],
