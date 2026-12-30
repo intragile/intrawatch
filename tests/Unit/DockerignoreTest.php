@@ -49,6 +49,16 @@ class DockerignoreTest extends TestCase
             'committed spec' => ['docs/openapi.json', false],
             'vendor' => ['vendor/autoload.php', true],
             'nested env file' => ['spa/.env', true],
+            // G0-SEC-06: the published 1.4.1 image shipped these assistant and tool directories.
+            'playwright mcp state' => ['.playwright-mcp/page.yml', true],
+            'claude state' => ['.claude/settings.local.json', true],
+            'handoff notes' => ['.ai/handoff.md', true],
+            'superpowers' => ['.superpowers/x', true],
+            'git metadata' => ['.git/HEAD', true],
+            'root dot file' => ['.editorconfig', true],
+            'nested tool directory' => ['app/.claude/x.json', true],
+            'nested editor directory' => ['spa/.vscode/settings.json', true],
+            'ordinary dot file below the root' => ['bootstrap/cache/.gitignore', false],
         ];
     }
 

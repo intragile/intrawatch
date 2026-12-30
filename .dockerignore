@@ -1,6 +1,15 @@
-.git
-.github
-.superpowers/
+# Every dot file and directory at the root stays out: version control, CI, editor settings and the state of local
+# tools and assistants (.ai, .claude, .playwright-mcp, .superpowers, ...). The published 1.4.1 image shipped
+# .claude/ and .playwright-mcp/ because only .superpowers/ was listed here. Nothing in them is read at runtime.
+.*
+# The same tool directories anywhere below the root.
+**/.ai
+**/.claude
+**/.playwright-mcp
+**/.superpowers
+**/.idea
+**/.vscode
+**/.DS_Store
 # Release archives written by scripts/build-image.sh (its --out only allows build/ or paths outside the repository).
 /build
 *.oci.tar
