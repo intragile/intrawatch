@@ -63,8 +63,11 @@ monitor internal services.
   channels per connection by default (`REVERB_APP_MAX_CONNECTIONS`,
   `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`) and runs with its own memory
   limit (`REVERB_MEMORY_LIMIT`, 256M), so a flood of websocket clients can
-  no longer exhaust it or the container. Publishing a live update gives up
-  after 5 seconds (`REVERB_PUBLISH_TIMEOUT`).
+  no longer exhaust it or the container. The limit is a PHP heap limit: the
+  process itself measured up to about 286 MB under a flood and can stay near
+  that until its next restart, so allow about 300 MB for it when you size the
+  container (see the README). Publishing a live update gives up after
+  5 seconds (`REVERB_PUBLISH_TIMEOUT`).
 - Checks no longer reach an address through the IPv6 forms that embed it
   (SIIT, local-use NAT64 and Teredo) when that address is blocked, and
   `0.0.0.0` and `::` count as loopback, so blocking `127.0.0.0/8` or `::1`

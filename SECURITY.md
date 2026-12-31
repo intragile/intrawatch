@@ -90,8 +90,9 @@ proxies whose reach you accept.
   monitor data.
 - The websocket server accepts at most `REVERB_APP_MAX_CONNECTIONS`
   connections (500) and `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` channels per
-  connection (20), and runs with its own memory limit (`REVERB_MEMORY_LIMIT`,
-  256M). A flood of connections then costs live updates in the admin
+  connection (20), and runs with its own PHP heap limit (`REVERB_MEMORY_LIMIT`,
+  256M; its process memory runs higher, see the README's websocket server
+  memory section). A flood of connections then costs live updates in the admin
   interface, not monitoring. The limit is global: one client can still take
   every slot, so put a reverse proxy with per-client connection limits in
   front of IntraWatch when that matters.

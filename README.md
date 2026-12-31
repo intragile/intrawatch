@@ -302,7 +302,7 @@ no `X-Powered-By` header, and every response carries
 | `REVERB_ALLOWED_ORIGINS` | empty | Host names besides the `APP_URL` host whose pages may open the websocket: comma-separated hosts without port, or patterns such as `*.example.org`; `*` allows any origin (not recommended) |
 | `REVERB_APP_MAX_CONNECTIONS` | `500` | Websocket connections the live-update server accepts; further ones are refused (Pusher error 4004); the admin interface then shows live updates as offline and reloads its lists when the window regains focus. Keep it well under 1 000: the server cannot watch more than about 1 000 sockets (see [Security](#security)) |
 | `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` | `20` | Channels one websocket connection may subscribe to; the admin interface uses one |
-| `REVERB_MEMORY_LIMIT` | `256M` | PHP memory limit of the websocket server alone; when it is reached only that server restarts |
+| `REVERB_MEMORY_LIMIT` | `256M` | PHP heap limit (`memory_limit`) of the websocket server alone, not a limit on its process memory; when the heap reaches it, only that server restarts (see [Websocket server memory](#websocket-server-memory)) |
 | `REVERB_PUBLISH_TIMEOUT` | `5` | Seconds the application waits when it hands a live update to the websocket server; a slower update is logged and skipped |
 | `WORKSPACE_CREATORS` | `owners` | Who may create workspaces: `owners`, `anyone` or `none` (see [Members and invitations](#members-and-invitations)) |
 | `INVITATIONS_PER_HOUR` | `30` | Member invitations a workspace may send per hour |
@@ -319,6 +319,36 @@ A ready-made `docker/compose.example.yml` shows the SQLite default and
 commented-out PostgreSQL and MySQL services. It publishes the port on
 `127.0.0.1` only, for a reverse proxy on the same host; publish it on all
 interfaces only when that is intended.
+
+### Websocket server memory
+
+Four different things decide how much memory the live-update websocket server
+(Reverb) uses; keep them apart when you size a host or set a container memory
+limit:
+
+- **PHP heap limit.** `REVERB_MEMORY_LIMIT` (256M) is the PHP `memory_limit`
+  of the Reverb process. It limits what PHP itself allocates, not the memory
+  the process occupies.
+- **Process memory (RSS).** The resident memory of the process is higher than
+  the heap. In our tests of the 1.4.2 image, a websocket flood with the default
+  limit took the Reverb process to about 286 MB, roughly 30 MB above the heap
+  limit (with `64M`, about 96 MB). After the flood the last Reverb process
+  stayed at about 273 MB until its next restart, because PHP does not hand
+  memory back to the system; live updates kept working meanwhile. These are
+  measurements of one test setup, not guaranteed upper bounds.
+- **Restart.** When the heap limit is reached, PHP stops Reverb with a fatal
+  error and supervisord restarts that program alone. Checks, notifications and
+  the web interface keep running; connected browsers lose live updates for a
+  moment and reconnect.
+- **The container.** Reverb is one process of several: the web server, the
+  check workers (`CHECK_WORKERS`), the queue workers and the scheduler need
+  memory of their own, which depends on your monitors and load. The Reverb
+  figures above are only part of the container's total.
+
+As a starting point, allow about 300 MB for Reverb with the default limit, on
+top of what the rest of the container uses; this is a sizing suggestion, not a
+guarantee. A lower `REVERB_MEMORY_LIMIT` lowers it. If you set a container
+memory limit, base it on the total you measure under your own load.
 
 ### Migrating from Uptime Kuma
 
