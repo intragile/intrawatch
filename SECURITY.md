@@ -73,7 +73,14 @@ tokens included. Cloud metadata endpoints are always blocked.
 The check guard resolves each host name once and connects to the address it
 checked, re-checks every redirect, and recognises IPv4 addresses embedded in
 IPv6 (mapped, NAT64, 6to4, SIIT, Teredo), so a blocked network cannot be
-reached through another spelling of the address.
+reached through another spelling of the address. Through an HTTP or SOCKS5
+proxy, `deny` hands the proxy the checked IP address, never the host name, so
+the proxy's own DNS (split horizon, rebinding) cannot lead it to a private
+address; a name that does not resolve on the IntraWatch host is refused. With
+`allow`, the proxy resolves names itself and its egress rules are the
+boundary. The address of the proxy itself is checked like any other target.
+In every mode, a proxy reaches what its own network reaches: only configure
+proxies whose reach you accept.
 
 ### Public endpoints
 

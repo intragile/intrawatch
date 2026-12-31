@@ -33,7 +33,12 @@ monitor internal services.
   responses back. `deny` refuses those targets on every check type, redirect,
   proxy and channel; new instances deny by default, upgraded ones keep the
   earlier behaviour until the variable is set (see the action above). Blocked
-  targets report `Blocked by network policy`.
+  targets report `Blocked by network policy`. With `deny`, a monitor that uses
+  a proxy hands it the checked IP address instead of the host name, so the
+  proxy's own DNS cannot lead it to a private address; names that only the
+  proxy can resolve then fail with `Proxy connection failed`, and geo-DNS
+  follows the IntraWatch host. The `Host` header, SNI and certificate check
+  keep the host name.
 - PHP dependencies are updated within their existing version ranges
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
   Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7). Every

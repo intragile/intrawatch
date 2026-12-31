@@ -495,12 +495,26 @@ monitors and channels that `deny` blocks (exit code 3 when there are any).
 
 When an HTTP monitor uses a proxy, both the proxy and the real target, on
 every redirect, are checked against these lists. A literal IP address is
-checked exactly, a numeric host such as `2852039166` or `0xa9fea9fe` as the
-IPv4 address the proxy would read it as, and a host name through a local
-lookup capped at one second. A name that does not resolve locally is allowed,
-because the proxy may resolve names the worker cannot; the proxy may also
-resolve a name differently (split-horizon DNS, rebinding), so for host names
-the proxy's own egress rules remain the real boundary.
+checked exactly, and a numeric host such as `2852039166` or `0xa9fea9fe` as
+the IPv4 address the proxy would read it as. How a host name is handled
+depends on `CHECK_PRIVATE_NETWORKS`:
+
+- With `deny`, IntraWatch resolves the name itself for every connection,
+  redirect and retry, and hands the proxy the checked IP address instead of
+  the name (an IPv4 or IPv6 address in the SOCKS5 request, `ip:port` in the
+  HTTP `CONNECT`). Of several permitted addresses the first is used, IPv4
+  before IPv6; blocked ones are never used. The proxy cannot resolve the name
+  to a private address. The `Host` header, the TLS server name (SNI) and the
+  certificate check still use the host name from the URL. A name that does
+  not resolve on the IntraWatch host fails with `Proxy connection failed`, so
+  names only the proxy's DNS knows (split-horizon DNS) cannot be monitored
+  through a proxy, and geo-DNS answers follow the IntraWatch host's location,
+  not the proxy's.
+- With `allow`, the name goes to the proxy, which resolves it; IntraWatch
+  refuses it beforehand only when a local lookup, capped at one second, finds
+  a blocked address. A name that does not resolve locally is allowed, and the
+  proxy may resolve a name differently (split-horizon DNS, rebinding), so
+  there the proxy's own egress rules remain the real boundary.
 
 On an update of a monitor with stored secrets that changes where it connects
 (`http` `url` or `proxy.url`, removing the proxy included; `tcp` `host` or
