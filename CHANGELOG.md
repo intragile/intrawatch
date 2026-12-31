@@ -61,7 +61,9 @@ monitor internal services.
   PKSA-51x2-hcjg-hjwy, PKSA-73wk-b4rq-m6qs, PKSA-dns6-y2zs-tvqb,
   PKSA-rw88-g4yh-mc3d), which IntraWatch does not run because passkeys are
   not enabled. The rest were not all analysed one by one; treat them as
-  relevant.
+  relevant. The medium-severity PKSA-mrw2-86qh-r9n4 (GHSA-g5f9-xc77-6mhq) in
+  spomky-labs/cbor-php, which only the passkey packages use, is fixed too
+  (3.5.2).
 - The live-update websocket server accepts at most 500 connections and 20
   channels per connection by default (`REVERB_APP_MAX_CONNECTIONS`,
   `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`) and runs with its own memory
