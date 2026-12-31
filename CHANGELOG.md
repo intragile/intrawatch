@@ -36,7 +36,9 @@ monitor internal services.
   targets report `Blocked by network policy`.
 - PHP dependencies are updated within their existing version ranges
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
-  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7);
+  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7). Every
+  Symfony component is on the 7.4 long-term support line; the 8.0 and 8.1
+  components that had come in with Laravel are back on 7.4 and held there.
   `composer audit` reports no advisories. The 27 high-severity advisories
   fixed are PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs and PKSA-vkg8-98zx-4wms
   (email-validator, which checks the recipients of email channels and

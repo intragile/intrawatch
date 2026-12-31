@@ -41,7 +41,9 @@ figyeléséhez állítsd `allow`-ra.
   tiltott célok üzenete `Blocked by network policy`.
 - A PHP-függőségek a meglévő verziótartományokon belül frissültek
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
-  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7); a
+  Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7). Minden
+  Symfony-komponens a 7.4 hosszú támogatású ágon van: a Laravellel érkezett
+  8.0-s és 8.1-es komponensek visszakerültek 7.4-re, és ott is maradnak. A
   `composer audit` nem jelez advisoryt. A javított 27 magas súlyosságú
   advisory: PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs és PKSA-vkg8-98zx-4wms
   (email-validator, amely az e-mail csatornák és a meghívók címzettjeit
