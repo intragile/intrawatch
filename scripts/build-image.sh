@@ -9,6 +9,7 @@
 # are also written next to it, with a build manifest (<archive>.build.json) of every input and output digest.
 # --load-platform additionally loads the archive into the local Docker engine as <image>:<version>-<arch> and
 # audits the files in /app. --builder selects the buildx builder (default: creates intrawatch-builder).
+# Finally scripts/verify-image-archive.sh checks the archive's digest chain against the build manifest.
 # The SBOM and provenance are unsigned: they record what was built, they do not prove who built it.
 set -euo pipefail
 
@@ -222,3 +223,9 @@ if [[ -n "$LOAD_PLATFORM" ]]; then
   fi
   echo "   /app: no dot entries, tool state, .env files, private keys or group/world-writable files"
 fi
+
+# The archive, its index, platform manifests, configs and attestations must form the chain the build manifest
+# records; with a loaded image, its ID must be the index digest (containerd store) or the config digest.
+verify_args=("$ARCHIVE" --manifest "${BASE}.build.json")
+[[ -z "$LOAD_PLATFORM" ]] || verify_args+=(--loaded "$tag")
+bash scripts/verify-image-archive.sh "${verify_args[@]}"

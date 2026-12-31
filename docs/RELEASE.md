@@ -106,10 +106,23 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
    scripts/build-image.sh --version 1.0.0 --ref v1.0.0 --load-platform linux/amd64
    # expect: platforms linux/amd64 and linux/arm64, "SBOM ... provenance" per platform,
    # then an image intrawatch:1.0.0-amd64 and "/app: no dot entries, tool state, .env files or private keys"
+   # the build ends with "== digest chain verified" (scripts/verify-image-archive.sh)
    jq -r '.output.index_digest' build/intrawatch-1.0.0.build.json   # the digest every later step refers to
    SMOKE_PLATFORM=linux/amd64 SMOKE_SKIP_BUILD=1 SMOKE_KEEP_IMAGE=1 SMOKE_IMAGE=intrawatch:1.0.0-amd64 SMOKE_PORT=33300 \
      timeout 3600 bash tests/docker/smoke.sh --quick                    # expect: SMOKE OK (quick)
    ```
+
+   The digests are of different objects, and each step compares like with
+   like: the archive's SHA-256 identifies the file; the **index digest**
+   identifies the multi-platform image and is what the registry reports after
+   publishing; each **platform manifest digest** identifies one platform's
+   image, and smoke and scan results belong to it; the **config digest**
+   identifies that image's configuration. After `docker load`, the image ID is
+   the index digest with Docker's containerd image store and the platform's
+   config digest with the classic store; it is never compared with anything
+   else. To check an archive again later:
+   `scripts/verify-image-archive.sh build/intrawatch-1.0.0.oci.tar [--loaded intrawatch:1.0.0-amd64]`.
+   The SBOM and provenance are unsigned.
 
    Run the full smoke test (step 7), the end-to-end tests (step 8) and the
    upgrade test on this loaded image (`SMOKE_SKIP_BUILD=1`, `E2E_SKIP_BUILD=1`),
