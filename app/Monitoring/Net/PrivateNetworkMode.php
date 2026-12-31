@@ -4,6 +4,7 @@ namespace App\Monitoring\Net;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Whether monitors and notifications may reach private, loopback and other non-public networks
@@ -74,10 +75,17 @@ final class PrivateNetworkMode
 
     /**
      * Whether the instance setting marks an upgraded instance; null when it cannot be read.
+     *
+     * A missing table is checked first instead of caught: on PostgreSQL a failed query aborts the transaction
+     * the caller may be in.
      */
     private static function upgradedInstance(): ?bool
     {
         try {
+            if (! Schema::hasTable('instance_settings')) {
+                return null;
+            }
+
             return DB::table('instance_settings')->where('key', 'private_networks')->value('value') === self::ALLOW;
         } catch (QueryException) {
             return null;
