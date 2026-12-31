@@ -124,6 +124,20 @@ Run every command from the repository root. Replace `1.0.0` for later releases.
    `scripts/verify-image-archive.sh build/intrawatch-1.0.0.oci.tar [--loaded intrawatch:1.0.0-amd64]`.
    The SBOM and provenance are unsigned.
 
+   Without QEMU, build each platform natively on its own host from the same
+   tag (`--platforms linux/amd64` on an amd64 host, `--platforms linux/arm64`
+   on an arm64 host such as an Apple Silicon Mac), test each archive there,
+   then merge the tested archives without rebuilding. The merge refuses
+   archives of different commits and keeps every platform manifest byte for
+   byte, so the index lists exactly the manifests that were tested; it gets a
+   new index digest, which is the one to publish:
+
+   ```bash
+   scripts/merge-image-archives.py --out build/intrawatch-1.0.0 \
+     build/amd64/intrawatch-1.0.0.oci.tar build/arm64/intrawatch-1.0.0.oci.tar
+   scripts/verify-image-archive.sh build/intrawatch-1.0.0.oci.tar   # expect: "== digest chain verified"
+   ```
+
    Run the full smoke test (step 7), the end-to-end tests (step 8) and the
    upgrade test on this loaded image (`SMOKE_SKIP_BUILD=1`, `E2E_SKIP_BUILD=1`),
    not on a separate build, and the quick smoke test on every other platform
