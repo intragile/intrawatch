@@ -474,10 +474,24 @@ Checks never connect to the cloud metadata endpoints `169.254.169.254/32`,
 `169.254.170.2/32`, `169.254.170.23/32`, `fd00:ec2::254/128`,
 `fd20:ce::254/128` and `100.100.100.200/32`; the rest of `169.254.0.0/16`
 stays reachable for link-local devices. `CHECK_BLOCKED_NETWORKS` (a CIDR list,
-empty by default) adds networks to this built-in list and never replaces it;
-add your internal ranges there if workspace members must not probe them.
+empty by default) adds networks to this built-in list and never replaces it.
 `CHECK_ALLOW_METADATA=1` lets monitors reach the metadata endpoints (for
 monitoring one on purpose); notification targets never reach them.
+
+`CHECK_PRIVATE_NETWORKS` decides whether monitors and notification channels
+may reach private networks: loopback, RFC 1918, shared address space
+(CGNAT), link-local, unique-local, multicast and reserved ranges, also when
+written as an IPv6 address that embeds one (mapped, NAT64, 6to4, SIIT,
+Teredo). With `deny` they are refused before a packet leaves, on every check
+type, redirect, proxy and channel, and the monitor shows
+`Blocked by network policy`. With `allow` everyone who may edit a monitor or
+a channel can reach every network the IntraWatch host reaches: set it when
+you monitor internal services and trust those people. Unset, a new instance
+denies; an instance that already had monitors or channels before 1.4.2 keeps
+allowing them and says so in the log at every start until you choose.
+`php artisan intrawatch:network-policy` shows the current mode and lists the
+monitors and channels that `deny` blocks (exit code 3 when there are any).
+`deny` also blocks the metadata endpoints when `CHECK_ALLOW_METADATA=1`.
 
 When an HTTP monitor uses a proxy, both the proxy and the real target, on
 every redirect, are checked against these lists. A literal IP address is
@@ -552,6 +566,7 @@ workers of a container run the shards `CHECK_SHARD_OFFSET` to
 | `CHECK_CONCURRENCY` | `200` | Checks one worker runs at the same time |
 | `CHECK_BLOCKED_NETWORKS` | empty | Networks checks may not connect to, on top of the built-in cloud metadata list (see [Monitors](#monitors)) |
 | `CHECK_ALLOW_METADATA` | `0` | `1` lets monitors reach the built-in cloud metadata endpoints |
+| `CHECK_PRIVATE_NETWORKS` | `deny` (new instance), `allow` (upgraded instance) | `allow` lets monitors and notification channels reach private and loopback networks, `deny` refuses them (see [Monitors](#monitors)) |
 
 One worker handles about 1 000 HTTP monitors at a 60-second interval on two
 CPU cores with less than two seconds of delay from the schedule
@@ -860,11 +875,11 @@ are never followed). On top of that list, notification targets are always
 refused in the cloud metadata endpoints (even with `CHECK_ALLOW_METADATA=1`),
 all of `169.254.0.0/16` and `fe80::/10`, the translation prefixes
 `64:ff9b::/96` and `2002::/16`, and `0.0.0.0/8` and `::/128`, which connect to
-the local host. Loopback and private networks stay allowed by default, so
-workspace members can point webhooks at internal services. To forbid that, add
-the internal ranges, for example
-`CHECK_BLOCKED_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7,0.0.0.0/8,::/128`
-(the last two entries extend the local-host block to checks).
+the local host. Loopback and private networks follow `CHECK_PRIVATE_NETWORKS`
+(see [Monitors](#monitors)): with `allow` workspace members can point webhooks
+and SMTP servers at internal services, with `deny` they cannot. The global
+mailer you configure with `MAIL_*` is yours, not a channel's, and is not
+affected.
 
 ### Maintenance windows
 
@@ -1087,11 +1102,12 @@ teams. In short:
   above, and API tokens with `monitors:write` or `notifications:write`) can
   make the host connect to addresses on its network and, through HTTP monitor
   assertions such as a JSON query, read back parts of internal responses.
-  Internal targets are allowed by default because monitoring them is a main
-  use case. When the people with those roles should not see your internal
-  services, block the ranges with `CHECK_BLOCKED_NETWORKS` (see
-  [Notification targets and SSRF](#notification-targets-and-ssrf)) or run a
-  separate instance per team. Cloud metadata endpoints are always blocked.
+  A new instance refuses private networks (`CHECK_PRIVATE_NETWORKS=deny`); an
+  instance upgraded from an earlier release keeps allowing them until you
+  choose. Set `allow` only when you trust everyone with those roles with your
+  internal services; otherwise keep `deny` or run a separate instance per
+  team (see [Monitors](#monitors)). Cloud metadata endpoints are always
+  blocked.
 - **The websocket server** (`/app` on port 3000) is reachable without signing
   in, by design: its key is public, and private channels need a signed-in
   user. It accepts at most `REVERB_APP_MAX_CONNECTIONS` connections and
@@ -1232,7 +1248,7 @@ check worker, and against a database that already holds workspaces unless
 deletes the benchmark workspace.
 
 ```bash
-docker run --rm --cpus=2 intrawatch \
+docker run --rm --cpus=2 -e CHECK_PRIVATE_NETWORKS=allow intrawatch \
   php artisan intrawatch:bench --monitors=1000 --interval=60 --duration=180
 ```
 
@@ -1264,9 +1280,9 @@ summary. It exits with 1 when any admin list's 95th percentile reaches 500 ms,
 the warm status page 95th percentile reaches 100 ms, or a request fails. Run it
 inside a running container with `TRUSTED_PROXIES=127.0.0.1`: status page
 requests come from many client addresses through `X-Forwarded-For`, so the
-public rate limit stays out of the measurement. The checks reach loopback
-without any network policy switch, because by default only the built-in cloud
-metadata addresses are blocked (`CHECK_BLOCKED_NETWORKS` is empty). Like the other benchmarks it refuses a
+public rate limit stays out of the measurement. The checks target loopback, so
+start the container with `CHECK_PRIVATE_NETWORKS=allow` too (a new instance
+denies private networks). Like the other benchmarks it refuses a
 database that already holds workspaces unless `--force` is given, and deletes
 its data afterwards unless `--keep` is given.
 

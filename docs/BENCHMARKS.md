@@ -35,9 +35,10 @@ docker exec <container> php artisan intrawatch:bench:scale \
 ```
 
 The container runs the image's normal services (web server, one check worker,
-queue workers, Reverb) with `TRUSTED_PROXIES=127.0.0.1`. The checks reach
-loopback without any network policy switch, because `CHECK_BLOCKED_NETWORKS`
-blocks only cloud metadata addresses by default. The benchmark seeds
+queue workers, Reverb) with `TRUSTED_PROXIES=127.0.0.1` and
+`CHECK_PRIVATE_NETWORKS=allow`: the checks target loopback, which a new
+instance denies since 1.4.2. (The results below were measured before 1.4.2,
+when loopback was always reachable.) The benchmark seeds
 5 000 active monitors (3 000 HTTP, 500 each of TCP, ping, DNS and push) in 250
 groups (50 top-level, 200 nested), 50 tags, 15 inactive channels, 90 days of day
 and 48 hours of hour rollups per monitor, 300 published pages of 20 items, 2 000
@@ -135,7 +136,7 @@ within 4–8% of the previous run, which is the noise level of this machine.
 ## Schedule drift: 1 000 HTTP monitors
 
 ```bash
-docker run --rm --cpus=2 intrawatch:bench-rel \
+docker run --rm --cpus=2 -e CHECK_PRIVATE_NETWORKS=allow intrawatch:bench-rel \
   php artisan intrawatch:bench --monitors=1000 --interval=60 --duration=180
 ```
 
@@ -159,7 +160,7 @@ pair shows no difference between the versions.
 ## Status pages: 300 pages, in-process
 
 ```bash
-docker run --rm --cpus=2 intrawatch:bench-rel \
+docker run --rm --cpus=2 -e CHECK_PRIVATE_NETWORKS=allow intrawatch:bench-rel \
   php artisan intrawatch:bench:status --pages=300 --items=20 --requests=3000
 ```
 

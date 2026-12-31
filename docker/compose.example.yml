@@ -40,6 +40,7 @@ services:
       # REVERB_APP_MAX_CONNECTIONS: "500"
       # REVERB_APP_MAX_CHANNELS_PER_CONNECTION: "20"
       # CHECK_ALLOW_METADATA: "1"       # let monitors reach the cloud metadata endpoints
+      # CHECK_PRIVATE_NETWORKS: "allow"  # let monitors and channels reach private networks (new instances deny)
       # --- Outgoing e-mail: invitations, and e-mail channels without an SMTP server of their own ---
       # MAIL_MAILER: smtp
       # MAIL_HOST: smtp.example.com

@@ -33,8 +33,9 @@ if [[ "${E2E_SKIP_BUILD:-0}" != "1" ]]; then
 fi
 
 echo "== start $NAME on $BASE"
-# Custom domains are off unless allowed; test 5 sets the domain from env.ts (CUSTOM_DOMAIN).
-timeout 120 docker run -d --name "$NAME" -e "APP_URL=${BASE}" -e "STATUS_CUSTOM_DOMAINS=status.e2e.test" \
+# Custom domains are off unless allowed; test 5 sets the domain from env.ts (CUSTOM_DOMAIN). The monitor and the
+# webhook of tests 2 and 3 target loopback, which a new instance denies.
+timeout 120 docker run -d --name "$NAME" -e "APP_URL=${BASE}" -e "STATUS_CUSTOM_DOMAINS=status.e2e.test" -e CHECK_PRIVATE_NETWORKS=allow \
   -p "127.0.0.1:${PORT}:3000" -v "${VOLUME}:/data" "$IMAGE" >/dev/null || fail "container start failed"
 
 # Polls run against a wall-clock deadline, so slow requests cannot stretch the wait.

@@ -497,10 +497,27 @@ Az ellenőrzések soha nem csatlakoznak a felhőplatformok metaadat-végpontjaih
 `fd00:ec2::254/128`, `fd20:ce::254/128` és `100.100.100.200/32`; a
 `169.254.0.0/16` többi része elérhető marad a link-local eszközök számára. A
 `CHECK_BLOCKED_NETWORKS` (CIDR-lista, alapból üres) kiegészíti ezt a beépített
-listát, sosem váltja fel; add hozzá a belső tartományaidat, ha a munkaterület
-tagjai nem tapogathatják le őket. A `CHECK_ALLOW_METADATA=1` engedi, hogy a
+listát, sosem váltja fel. A `CHECK_ALLOW_METADATA=1` engedi, hogy a
 monitorok elérjék a metaadat-végpontokat (ha szándékosan figyelnél egyet); az
 értesítési célpontok sosem érik el őket.
+
+A `CHECK_PRIVATE_NETWORKS` dönti el, hogy a monitorok és az értesítési
+csatornák elérhetik-e a privát hálózatokat: a loopbacket, az RFC 1918-as és a
+megosztott (CGNAT) tartományt, a link-local, a unique-local, a multicast és a
+fenntartott tartományokat, akkor is, ha egy ilyen cím IPv6-címbe ágyazva
+érkezik (mapped, NAT64, 6to4, SIIT, Teredo). `deny` esetén ezeket a rendszer
+még a csomag elküldése előtt elutasítja, minden ellenőrzéstípusnál,
+átirányításnál, proxynál és csatornánál, a monitor pedig
+`Blocked by network policy` üzenetet mutat. `allow` esetén mindenki, aki
+monitort vagy csatornát szerkeszthet, eléri az IntraWatch gépéről elérhető
+összes hálózatot: akkor állítsd be, ha belső szolgáltatásokat figyelsz, és
+megbízol ezekben az emberekben. Ha nincs beállítva, egy új példány tilt; az a
+példány pedig, amelyen már az 1.4.2 előtt voltak monitorok vagy csatornák,
+továbbra is enged, és minden induláskor figyelmeztet a naplóban, amíg nem
+döntesz. A `php artisan intrawatch:network-policy` megmutatja az aktuális
+módot, és kilistázza azokat a monitorokat és csatornákat, amelyeket a `deny`
+blokkolna (ha van ilyen, 3-as kilépési kóddal). A `deny` a metaadat-végpontokat
+a `CHECK_ALLOW_METADATA=1` mellett is tiltja.
 
 Ha egy HTTP monitor proxyt használ, a proxyt és a valódi célt is, minden
 átirányításnál, összeveti a rendszer ezekkel a listákkal. A literális IP-címet
@@ -580,6 +597,7 @@ shardot visz: egy konténer worker-ei a `CHECK_SHARD_OFFSET` és a
 | `CHECK_CONCURRENCY` | `200` | Egy worker által egyszerre futtatott ellenőrzések |
 | `CHECK_BLOCKED_NETWORKS` | üres | Hálózatok, amelyekhez az ellenőrzések nem csatlakozhatnak, a beépített metaadat-listán felül (lásd [Monitorok](#monitorok)) |
 | `CHECK_ALLOW_METADATA` | `0` | Az `1` engedi, hogy a monitorok elérjék a beépített felhős metaadat-végpontokat |
+| `CHECK_PRIVATE_NETWORKS` | `deny` (új példány), `allow` (frissített példány) | Az `allow` engedi, hogy a monitorok és az értesítési csatornák elérjék a privát és a loopback hálózatokat, a `deny` tiltja (lásd [Monitorok](#monitorok)) |
 
 Egy worker körülbelül 1 000 HTTP monitort kezel 60 másodperces intervallummal,
 két CPU-magon, az ütemezéshez képest két másodpercnél kisebb késéssel
@@ -905,11 +923,11 @@ ahhoz rögzíti, az átirányításokat pedig sosem követi). E listán felül a
 (a `CHECK_ALLOW_METADATA=1` mellett is), a teljes `169.254.0.0/16` és
 `fe80::/10` tartományban, a `64:ff9b::/96` és `2002::/16` fordítási
 előtagokban, valamint a `0.0.0.0/8` és a `::/128` tartományban, amelyek a helyi
-gépre csatlakoznak. A loopback és a privát hálózatok alapból engedélyezettek,
-így a munkaterület tagjai belső szolgáltatásokra irányíthatják a webhookokat.
-Ennek megtiltásához add hozzá a belső tartományokat, például
-`CHECK_BLOCKED_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7,0.0.0.0/8,::/128`
-(az utolsó két bejegyzés a helyi gép tiltását az ellenőrzésekre is kiterjeszti).
+gépre csatlakoznak. A loopback és a privát hálózatok a `CHECK_PRIVATE_NETWORKS`
+beállítást követik (lásd [Monitorok](#monitorok)): `allow` esetén a munkaterület
+tagjai belső szolgáltatásokra irányíthatják a webhookokat és az SMTP-szervereket,
+`deny` esetén nem. A `MAIL_*` változókkal beállított globális levelező a tiéd,
+nem egy csatornáé, ezért erre nem vonatkozik.
 
 ### Karbantartási ablakok
 
@@ -1145,12 +1163,13 @@ internetre vagy csapatok között megosztasz. Röviden:
   valamint a `monitors:write` vagy `notifications:write` jogú API-tokenek), az
   a gépet a hálózatán lévő címekre csatlakoztathatja, és a HTTP-monitorok
   ellenőrzésein, például egy JSON-lekérdezésen keresztül visszaolvashatja a
-  belső válaszok egyes részeit. A belső célok alapból engedélyezettek, mert a
-  monitorozásuk fő felhasználási eset. Ha az ilyen szerepű emberek nem
-  láthatják a belső szolgáltatásaidat, tiltsd le a tartományokat a
-  `CHECK_BLOCKED_NETWORKS` változóval (lásd
-  [Értesítési célpontok és SSRF](#értesítési-célpontok-és-ssrf)), vagy futtass
-  csapatonként külön példányt. A felhős metaadat-végpontok mindig tiltottak.
+  belső válaszok egyes részeit. Egy új példány tiltja a privát hálózatokat
+  (`CHECK_PRIVATE_NETWORKS=deny`); egy korábbi kiadásról frissített példány
+  továbbra is engedi őket, amíg nem döntesz. Az `allow` értéket csak akkor
+  állítsd be, ha minden ilyen szerepű emberre rábíznád a belső
+  szolgáltatásaidat; különben maradj a `deny` mellett, vagy futtass
+  csapatonként külön példányt (lásd [Monitorok](#monitorok)). A felhős
+  metaadat-végpontok mindig tiltottak.
 - **A websocket-szerver** (`/app` a 3000-es porton) bejelentkezés nélkül is
   elérhető, szándékosan: a kulcsa nyilvános, a privát csatornákhoz pedig
   bejelentkezett felhasználó kell. Legfeljebb `REVERB_APP_MAX_CONNECTIONS`
@@ -1297,7 +1316,7 @@ adatbázison sem, amely már tartalmaz munkaterületeket, hacsak nem adod meg a
 még így is törli a benchmark munkaterületét.
 
 ```bash
-docker run --rm --cpus=2 intrawatch \
+docker run --rm --cpus=2 -e CHECK_PRIVATE_NETWORKS=allow intrawatch \
   php artisan intrawatch:bench --monitors=1000 --interval=60 --duration=180
 ```
 
@@ -1334,9 +1353,9 @@ ha bármelyik admin lista 95. percentilise eléri az 500 ms-ot, ha a státuszold
 meleg körének 95. percentilise eléri a 100 ms-ot, vagy ha egy kérés hibázik.
 Futtasd egy futó konténerben, `TRUSTED_PROXIES=127.0.0.1` mellett. A
 státuszoldal-kérések ugyanis sok kliens-címről érkeznek az `X-Forwarded-For`
-fejlécen át, így a nyilvános sebességkorlát kimarad a mérésből. Az ellenőrzések bármiféle
-hálózati szabálykapcsoló nélkül elérik a loopbacket, mert alapból csak a
-beépített felhős metaadat-címek tiltottak (a `CHECK_BLOCKED_NETWORKS` üres).
+fejlécen át, így a nyilvános sebességkorlát kimarad a mérésből. Az ellenőrzések a
+loopbacket célozzák, ezért a konténert `CHECK_PRIVATE_NETWORKS=allow` mellett
+is indítsd (egy új példány tiltja a privát hálózatokat).
 A többi benchmarkhoz hasonlóan nem hajlandó futni olyan adatbázison, amely már
 tartalmaz munkaterületeket, hacsak nem adod meg a `--force` kapcsolót, és a
 végén törli az adatait, hacsak nem adod meg a `--keep` kapcsolót.

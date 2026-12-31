@@ -8,13 +8,32 @@ All notable changes to IntraWatch are recorded here. The format follows
 
 ## [1.4.2] - 2026-12-30
 
-A security release: updated dependencies, limits on the live-update
+A security release: updated dependencies, private networks closed to
+monitor and channel editors on new instances, limits on the live-update
 websocket server, a tighter check network policy and a cleaner, traceable
-image. No database migration; 1.4.1 can be restored by switching the image
-back. Update soon.
+image. One small migration adds an `instance_settings` table, which 1.4.1
+ignores, so switching the image back still restores 1.4.1. Update soon.
+
+**Action:** an instance upgraded from 1.4.1 or earlier keeps letting monitors
+and notification channels reach private networks, and logs a warning at every
+start until you set `CHECK_PRIVATE_NETWORKS`. If people you do not trust with
+your internal services can edit monitors or channels, set `deny` (run
+`php artisan intrawatch:network-policy` first to see what it blocks);
+otherwise set `allow`. A new instance denies by default; set `allow` to
+monitor internal services.
 
 ### Security
 
+- `CHECK_PRIVATE_NETWORKS` (`allow` or `deny`) decides whether monitors and
+  notification channels may reach loopback, private, shared (CGNAT),
+  link-local, unique-local and reserved networks. Until now everyone who
+  could edit a monitor or a channel, including API tokens with
+  `monitors:write` or `notifications:write` and the owner of any workspace,
+  could make the host connect into its own network and read parts of the
+  responses back. `deny` refuses those targets on every check type, redirect,
+  proxy and channel; new instances deny by default, upgraded ones keep the
+  earlier behaviour until the variable is set (see the action above). Blocked
+  targets report `Blocked by network policy`.
 - PHP dependencies are updated within their existing version ranges
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
   Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7);
@@ -54,6 +73,9 @@ back. Update soon.
   the 1.4.1 image also contained local development files (no secrets), which
   are gone. `org.opencontainers.image.revision` and `created` name the
   commit; the image carries an SBOM and build provenance (not signed yet).
+  `scripts/verify-image-archive.sh` checks an archive's digests against its
+  build manifest; the release guide now tells the index, platform manifest
+  and config digests apart.
 - The websocket server gets more start attempts, so crashing it cannot stop
   the container.
 

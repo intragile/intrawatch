@@ -52,17 +52,23 @@ create monitors or notification channels (Editors and above, and API tokens
 with `monitors:write` or `notifications:write`) can therefore make the host
 connect to addresses on its own network, and HTTP monitors can read parts of
 the responses back (keyword, header and JSON assertions report what they
-found). This is how internal services are monitored, so private and loopback
-networks are allowed by default. Only the cloud metadata endpoints are always
-blocked.
+found). `CHECK_PRIVATE_NETWORKS` decides whether they may reach private and
+loopback networks:
 
-When the people holding these roles should not see your internal services:
+- `deny`, the default of a new instance, refuses them for every check type,
+  redirect, proxy and notification channel, whoever created the monitor or
+  channel, workspace owners and tokens included;
+- `allow` trusts everyone with these roles with every network the host
+  reaches. An instance upgraded from a release before 1.4.2 keeps `allow`
+  until you set the variable, and logs a warning at every start;
+  `php artisan intrawatch:network-policy` lists what `deny` would block.
 
-- block the ranges they must not reach, for example
-  `CHECK_BLOCKED_NETWORKS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7,0.0.0.0/8,::/128`
-  (this also applies to notification targets), or
-- run a separate instance per team, or
-- give those people the Viewer role only.
+Workspace roles are not a boundary for this: with `WORKSPACE_CREATORS=anyone`
+any signed-in user owns a workspace of their own. With `allow`, also run a
+separate instance per team or give the people you do not trust the Viewer
+role only. With `allow`, the results of internal monitors (messages, matched
+values) are visible to every member of the workspace, Viewers and read-only
+tokens included. Cloud metadata endpoints are always blocked.
 
 The check guard resolves each host name once and connects to the address it
 checked, re-checks every redirect, and recognises IPv4 addresses embedded in

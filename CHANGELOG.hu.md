@@ -10,13 +10,35 @@ verziószámozás pedig a [Semantic Versioning](https://semver.org/) szabályait
 
 ## [1.4.2] - 2026-12-30
 
-Biztonsági kiadás: frissített függőségek, korlátok az élő frissítések
+Biztonsági kiadás: frissített függőségek, új példányokon a monitor- és
+csatornaszerkesztők elől elzárt privát hálózatok, korlátok az élő frissítések
 websocket-szerverén, szigorúbb ellenőrzési hálózati szabályok és tisztább,
-visszakövethető image. Adatbázis-migráció nincs; az 1.4.1 az image
-visszacserélésével visszaállítható. Mielőbbi frissítés ajánlott.
+visszakövethető image. Egy kis migráció létrehozza az `instance_settings`
+táblát, amelyet az 1.4.1 figyelmen kívül hagy, így az 1.4.1 továbbra is
+visszaállítható az image visszacserélésével. Mielőbbi frissítés ajánlott.
+
+**Teendő:** az 1.4.1-ről vagy korábbiról frissített példányon a monitorok és
+az értesítési csatornák továbbra is elérik a privát hálózatokat, és minden
+induláskor figyelmeztetés kerül a naplóba, amíg be nem állítod a
+`CHECK_PRIVATE_NETWORKS` változót. Ha olyanok is szerkeszthetnek monitort vagy
+csatornát, akikre nem bíznád a belső szolgáltatásaidat, állítsd `deny`-re
+(előtte a `php artisan intrawatch:network-policy` megmutatja, mit blokkolna);
+különben állítsd `allow`-ra. Egy új példány alapból tilt; belső szolgáltatások
+figyeléséhez állítsd `allow`-ra.
 
 ### Biztonság
 
+- A `CHECK_PRIVATE_NETWORKS` (`allow` vagy `deny`) dönti el, hogy a monitorok
+  és az értesítési csatornák elérhetik-e a loopback, a privát, a megosztott
+  (CGNAT), a link-local, a unique-local és a fenntartott hálózatokat. Eddig
+  mindenki, aki monitort vagy csatornát szerkeszthetett, a `monitors:write`
+  vagy `notifications:write` jogú API-tokeneket és bármely munkaterület
+  tulajdonosát is beleértve, a gépet a saját hálózatára csatlakoztathatta, és
+  a válaszok egyes részeit visszaolvashatta. A `deny` ezeket a célokat minden
+  ellenőrzéstípusnál, átirányításnál, proxynál és csatornánál elutasítja; új
+  példányon ez az alapértelmezés, a frissített példányok a változó
+  beállításáig a korábbi viselkedést tartják meg (lásd a fenti teendőt). A
+  tiltott célok üzenete `Blocked by network policy`.
 - A PHP-függőségek a meglévő verziótartományokon belül frissültek
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
   Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7); a
@@ -56,7 +78,9 @@ visszacserélésével visszaállítható. Mielőbbi frissítés ajánlott.
   image helyi fejlesztői fájlokat is tartalmazott (titkot nem), ezek
   eltűntek. Az `org.opencontainers.image.revision` és `created` a commitot
   nevezi meg; az image SBOM-ot és build-provenance-t visz (aláírás még
-  nincs).
+  nincs). A `scripts/verify-image-archive.sh` egy archívum digestjeit a build
+  manifesthez méri; a kiadási útmutató mostantól megkülönbözteti az index-, a
+  platform-manifest- és a config-digestet.
 - A websocket-szerver több indítási kísérletet kap, így a leállítása nem
   állíthatja le a konténert.
 

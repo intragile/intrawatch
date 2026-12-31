@@ -134,7 +134,8 @@ else
 fi
 
 # Custom domains need an installation-level allowlist; the status page section serves one under example.test.
-ENV_ARGS=(-e 'STATUS_CUSTOM_DOMAINS=*.example.test')
+# The monitors, the webhook receiver and the TCP target below are on loopback, which a new instance denies.
+ENV_ARGS=(-e 'STATUS_CUSTOM_DOMAINS=*.example.test' -e CHECK_PRIVATE_NETWORKS=allow)
 NET_ARGS=()
 if [[ $USE_PGSQL -eq 1 ]]; then
   echo "== start postgres"
@@ -254,6 +255,16 @@ push_url="$(jq -r '.data.push_url // empty' <<<"$push_json")"
 # push_url carries APP_URL; the published port differs, so only its path is used.
 [[ "$(http_code "$BASE/api/v1/push/${push_url##*/api/v1/push/}")" == "200" ]] || fail "push_url did not accept the ping"
 ok "http and push monitors created, push received"
+
+# Without CHECK_PRIVATE_NETWORKS this instance (no monitors before its first migration) denies private networks,
+# and the report names the loopback monitor; with deny set explicitly the same.
+policy="$(timeout 60 docker exec -e CHECK_PRIVATE_NETWORKS= "$NAME" php artisan intrawatch:network-policy 2>&1)"; policy_rc=$?
+[[ $policy_rc -eq 3 && "$policy" == *"Private networks: deny (default for a new instance)"* && "$policy" == *"127.0.0.1"* ]] \
+  || fail "unset CHECK_PRIVATE_NETWORKS did not deny the loopback monitor (rc $policy_rc): $policy"
+policy="$(timeout 60 docker exec "$NAME" php artisan intrawatch:network-policy 2>&1)"; policy_rc=$?
+[[ $policy_rc -eq 3 && "$policy" == *"Private networks: allow (set by CHECK_PRIVATE_NETWORKS)"* ]] \
+  || fail "CHECK_PRIVATE_NETWORKS=allow is not in effect (rc $policy_rc): $policy"
+ok "private network mode: deny by default on a new instance, allow when set"
 
 # monitor_status <id>: prints the monitor's state.status
 monitor_status() {
