@@ -14,9 +14,15 @@ final class NetworkPolicy
 
     /**
      * @param  list<string>  $networks  Blocked IPv4 and IPv6 CIDRs; a bare address is treated as a single host.
+     * @param  bool  $pinsProxyTargets  Whether a proxy is handed the checked IP of its target instead of the name
+     *                                  (see AllowedAddressResolver::resolveTunnelTarget()). Set when
+     *                                  CHECK_PRIVATE_NETWORKS denies; otherwise proxied host names are checked
+     *                                  on a best-effort basis and the proxy resolves them itself.
      */
-    public function __construct(private readonly array $networks = [])
-    {
+    public function __construct(
+        private readonly array $networks = [],
+        public readonly bool $pinsProxyTargets = false,
+    ) {
         foreach ($networks as $cidr) {
             $this->blocked[] = self::parse($cidr);
         }
@@ -90,7 +96,8 @@ final class NetworkPolicy
      * The monitor policy: the configured networks plus the built-in metadata list, which only
      * monitoring.worker.allow_metadata removes, plus PRIVATE_NETWORKS when PrivateNetworkMode denies them. The
      * configured list extends the built-in ones, never replaces them. The notification policy builds on this
-     * one, so the private network mode applies to notifications too.
+     * one, so the private network mode applies to notifications too. When private networks are denied the
+     * policy also pins proxied targets to a checked address.
      *
      * @param  bool|null  $denyPrivate  Whether PRIVATE_NETWORKS are blocked; null follows PrivateNetworkMode.
      */
@@ -105,7 +112,9 @@ final class NetworkPolicy
             ? $configured
             : [...$configured, ...self::METADATA_NETWORKS];
 
-        return new self(($denyPrivate ?? PrivateNetworkMode::denies()) ? [...$networks, ...self::PRIVATE_NETWORKS] : $networks);
+        $deny = $denyPrivate ?? PrivateNetworkMode::denies();
+
+        return new self($deny ? [...$networks, ...self::PRIVATE_NETWORKS] : $networks, pinsProxyTargets: $deny);
     }
 
     /**

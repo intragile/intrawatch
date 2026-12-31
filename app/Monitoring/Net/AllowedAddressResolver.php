@@ -15,6 +15,8 @@ use Amp\TimeoutCancellation;
 /**
  * Resolves a host and keeps only the addresses the network policy permits. Literal IPs skip DNS.
  *
+ * resolveTunnelTarget(), used for proxied targets when the policy pins them, is never cached either.
+ *
  * The verdicts of the best-effort proxy target check (assertNotBlocked() for a hostname) are kept for a few seconds
  * per host, so a redirect chain or repeated checks do not repeat the local lookup on every hop. resolve(), which a
  * direct connection relies on for resolve-then-connect, is never cached.
@@ -91,6 +93,37 @@ final class AllowedAddressResolver
         }
 
         return $allowed;
+    }
+
+    /**
+     * The address a proxy is asked to connect to when the policy pins proxied targets
+     * (CHECK_PRIVATE_NETWORKS=deny): the host resolved now, without any cached verdict, and checked against the
+     * policy. The proxy then receives this IP instead of the name, so it cannot resolve the name to an address
+     * the policy refuses. A literal IP is checked as given, a numeric host as the IPv4 address inet_aton reads it
+     * as. A host that does not resolve locally fails: there is no checked address to hand over.
+     *
+     * Of several permitted addresses the first is used, IPv4 before IPv6, as for a direct connection.
+     *
+     * @throws BlockedTarget When the address, or every resolved address, is blocked.
+     * @throws ConnectException When the host does not resolve.
+     * @throws CancelledException When the check is cancelled during resolution.
+     */
+    public function resolveTunnelTarget(string $host, ?int $typeRestriction = null, ?Cancellation $cancellation = null): string
+    {
+        $host = trim($host, '[]');
+
+        if (@inet_pton($host) === false && self::looksNumeric($host)) {
+            $host = self::inetAton($host) ?? throw new BlockedTarget('Blocked by network policy');
+        }
+
+        $address = $this->resolve($host, $typeRestriction, $cancellation)[0];
+
+        // resolve() only returns permitted addresses; checking the one handed over again keeps that a local fact.
+        if (! $this->policy->allows($address)) {
+            throw new BlockedTarget('Blocked by network policy');
+        }
+
+        return $address;
     }
 
     /**

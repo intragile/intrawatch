@@ -26,8 +26,9 @@ use Throwable;
  *
  * Every connection, including each redirect hop and the hop to a proxy, is opened through the guarded
  * connector, so the network policy and the resolve-then-connect protection apply to all of them. On proxied
- * hops the target the proxy connects to is checked too: literal IPs exactly, hostnames by a best-effort local
- * resolution, since the proxy resolves the name itself. A new pool is
+ * hops the target the proxy connects to is checked too: with CHECK_PRIVATE_NETWORKS=deny it is resolved locally
+ * and the proxy receives the checked IP; otherwise literal IPs are checked exactly and hostnames by a best-effort
+ * local resolution, since the proxy resolves the name itself. A new pool is
  * created per check and requests ask for the connection to be closed, so no connection, and no credential, is
  * ever shared between checks or monitors.
  *

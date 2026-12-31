@@ -555,6 +555,226 @@ class HttpCheckerTest extends TestCase
     }
 
     /**
+     * The networks the pinned (CHECK_PRIVATE_NETWORKS=deny) tests block. 127.0.0.1 and ::1 stay reachable, so the
+     * local fixtures play the part of public hosts; 10.0.0.0/8 and fd00::/8 play the private network the proxy can
+     * reach.
+     */
+    private const array PINNED_BLOCKED = ['10.0.0.0/8', '169.254.0.0/16', 'fd00::/8'];
+
+    /**
+     * A checker whose policy pins proxied targets, as CHECK_PRIVATE_NETWORKS=deny does.
+     *
+     * @param  array<string, non-empty-list<string>>|DnsResolver  $hosts
+     */
+    private function pinnedChecker(array|DnsResolver $hosts): HttpChecker
+    {
+        $resolver = $hosts instanceof DnsResolver ? $hosts : new StubDnsResolver($hosts);
+
+        return new HttpChecker(new ClientFactory(new GuardedConnector($resolver, new NetworkPolicy(self::PINNED_BLOCKED, pinsProxyTargets: true)), caFile: $this->certificates()->caFile));
+    }
+
+    public function test_deny_policy_pins_proxied_targets_and_allow_does_not(): void
+    {
+        $this->assertTrue(NetworkPolicy::fromConfig(denyPrivate: true)->pinsProxyTargets);
+        $this->assertFalse(NetworkPolicy::fromConfig(denyPrivate: false)->pinsProxyTargets);
+        $this->assertFalse(NetworkPolicy::forRegistries()->pinsProxyTargets);
+    }
+
+    public function test_pinned_proxy_receives_the_checked_ip_even_when_its_own_dns_differs(): void
+    {
+        // Split horizon: the worker resolves split.test to a permitted address, the proxy to a private one.
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $proxyServer->hostnames = ['split.test' => '10.0.0.5'];
+        $checker = $this->pinnedChecker(['split.test' => ['127.0.0.1']]);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $this->assertUp($this->probe(['url' => "http://split.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker), $scheme);
+        }
+
+        $this->assertSame(["127.0.0.1:{$s->port()}", "127.0.0.1:{$s->port()}"], $proxyServer->targets);
+        $this->assertSame(['127.0.0.1', '127.0.0.1'], $proxyServer->reached);
+    }
+
+    public function test_allow_policy_still_lets_the_proxy_resolve_the_name(): void
+    {
+        // Backward compatibility: without pinning the proxy gets the name, and its own DNS decides (best effort).
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $proxyServer->hostnames = ['split.test' => '10.0.0.5'];
+        $checker = $this->checker(['split.test' => ['127.0.0.1']], self::PINNED_BLOCKED);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $this->assertUp($this->probe(['url' => "http://split.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker), $scheme);
+        }
+
+        $this->assertSame(["split.test:{$s->port()}", "split.test:{$s->port()}"], $proxyServer->targets);
+        $this->assertSame(['10.0.0.5', '10.0.0.5'], $proxyServer->reached);
+    }
+
+    public function test_pinned_proxy_target_is_resolved_again_for_every_check_and_redirect_hop(): void
+    {
+        // DNS rebinding: rebind.test first answers with a permitted address, then with a private one. Nothing is
+        // cached, so the second check (a retry) and a redirect back to the same name are refused.
+        foreach (['http', 'socks5'] as $scheme) {
+            [$s, $proxyServer, $credentials] = $this->proxied();
+            $lookups = 0;
+            $checker = $this->pinnedChecker($this->sequenceResolver(['rebind.test' => [['127.0.0.1'], ['10.0.0.5']]], $lookups));
+            $proxy = $this->proxyConfig($scheme, $proxyServer);
+
+            $this->assertUp($this->probe(['url' => "http://rebind.test:{$s->port()}/fast", 'proxy' => $proxy], $credentials, checker: $checker), $scheme);
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://rebind.test:{$s->port()}/fast", 'proxy' => $proxy], $credentials, checker: $checker));
+            $this->assertSame(2, $lookups, $scheme);
+            $this->assertSame(["127.0.0.1:{$s->port()}"], $proxyServer->targets, $scheme);
+
+            $lookups = 0;
+            $checker = $this->pinnedChecker($this->sequenceResolver(['rebind.test' => [['127.0.0.1'], ['10.0.0.5']]], $lookups));
+            $target = rawurlencode("http://rebind.test:{$s->port()}/fast");
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://rebind.test:{$s->port()}/redirect-to?target={$target}", 'proxy' => $proxy], $credentials, checker: $checker));
+            $this->assertSame(2, $lookups, $scheme);
+            $this->assertSame(["127.0.0.1:{$s->port()}", "127.0.0.1:{$s->port()}"], $proxyServer->targets, $scheme);
+
+            $proxyServer->stop();
+            $this->proxy = null;
+        }
+    }
+
+    public function test_pinned_proxy_target_that_does_not_resolve_locally_fails_closed(): void
+    {
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $proxyServer->hostnames = ['internal.test' => '10.0.0.5'];
+        $checker = $this->pinnedChecker([]);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            // The checker reports every proxy failure the same way; the tunnel is never asked for the name.
+            $this->assertDown('Proxy connection failed', $this->probe(['url' => "http://internal.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+        }
+
+        $this->assertSame([], $proxyServer->targets);
+    }
+
+    public function test_pinned_proxy_uses_only_a_permitted_address_of_mixed_records(): void
+    {
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $checker = $this->pinnedChecker([
+            'mixed4.test' => ['10.0.0.5', '127.0.0.1'],
+            'mixed6.test' => ['fd00::5', '::1'],
+            'mixed46.test' => ['10.0.0.5', 'fd00::5', '::1'],
+            'private.test' => ['10.0.0.5', 'fd00::5', '169.254.169.254'],
+        ]);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $proxy = $this->proxyConfig($scheme, $proxyServer);
+            foreach (['mixed4.test', 'mixed6.test', 'mixed46.test'] as $host) {
+                $this->assertUp($this->probe(['url' => "http://{$host}:{$s->port()}/fast", 'proxy' => $proxy], $credentials, checker: $checker), "{$scheme} {$host}");
+            }
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://private.test:{$s->port()}/fast", 'proxy' => $proxy], $credentials, checker: $checker));
+        }
+
+        $port = $s->port();
+        $once = ["127.0.0.1:{$port}", "[::1]:{$port}", "[::1]:{$port}"];
+        $this->assertSame([...$once, ...$once], $proxyServer->targets);
+        $this->assertSame([], array_values(array_filter($proxyServer->reached, static fn (string $ip): bool => str_starts_with($ip, '10.') || str_starts_with($ip, 'fd00'))));
+    }
+
+    public function test_pinned_proxy_checks_literal_and_numeric_targets(): void
+    {
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $checker = $this->pinnedChecker([]);
+        $port = $s->port();
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $proxy = $this->proxyConfig($scheme, $proxyServer);
+            foreach (['10.0.0.5', '[fd00::5]', '0x0a000005', '167772165', '10.5', '[::ffff:10.0.0.5]'] as $host) {
+                $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://{$host}:{$port}/fast", 'proxy' => $proxy], $credentials, checker: $checker));
+            }
+            foreach (['127.0.0.1', '[::1]', '2130706433'] as $host) {
+                $this->assertUp($this->probe(['url' => "http://{$host}:{$port}/fast", 'proxy' => $proxy], $credentials, checker: $checker), "{$scheme} {$host}");
+            }
+        }
+
+        $once = ["127.0.0.1:{$port}", "[::1]:{$port}", "127.0.0.1:{$port}"];
+        $this->assertSame([...$once, ...$once], $proxyServer->targets);
+    }
+
+    public function test_pinned_proxy_keeps_the_host_header_tls_peer_name_and_certificate_check(): void
+    {
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $checker = $this->pinnedChecker(['secure.test' => ['127.0.0.1'], 'other.test' => ['127.0.0.1'], 'plain.test' => ['127.0.0.1']]);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $proxy = $this->proxyConfig($scheme, $proxyServer);
+
+            $headers = $this->probe(['url' => "http://plain.test:{$s->port()}/headers", 'proxy' => $proxy, 'keyword' => "\"host\":[\"plain.test:{$s->port()}\"]"], $credentials, checker: $checker);
+            $this->assertUp($headers, "{$scheme} Host header");
+
+            // The certificate is issued for secure.test only and verified against the test CA.
+            $this->assertUp($this->probe(['url' => "https://secure.test:{$s->tlsPort()}/fast", 'proxy' => $proxy], $credentials, checker: $checker), "{$scheme} TLS");
+
+            $mismatch = $this->probe(['url' => "https://other.test:{$s->tlsPort()}/fast", 'proxy' => $proxy], $credentials, checker: $checker);
+            $this->assertSame(MonitorStatus::Down, $mismatch->status, $scheme);
+            $this->assertStringStartsWith('TLS handshake failed: ', $mismatch->message);
+
+            $untrusted = (new HttpChecker(new ClientFactory(new GuardedConnector(new StubDnsResolver(['secure.test' => ['127.0.0.1']]), new NetworkPolicy(self::PINNED_BLOCKED, pinsProxyTargets: true)))))
+                ->check($this->spec(['url' => "https://secure.test:{$s->tlsPort()}/fast", 'proxy' => $proxy], $credentials), new NullCancellation);
+            $this->assertStringStartsWith('TLS handshake failed: ', $untrusted->message, $scheme);
+        }
+
+        $this->assertNotContains('secure.test', array_map(static fn (string $t): string => explode(':', $t)[0], $proxyServer->targets));
+        $this->assertSame(["127.0.0.1:{$s->tlsPort()}"], array_values(array_unique(array_filter($proxyServer->targets, static fn (string $t): bool => str_ends_with($t, ':'.$s->tlsPort())))));
+    }
+
+    public function test_pinned_policy_still_guards_the_hop_to_the_proxy(): void
+    {
+        [$s, $proxyServer, $credentials] = $this->proxied();
+        $checker = $this->pinnedChecker(['proxy.test' => ['10.0.0.7'], 'site.test' => ['127.0.0.1']]);
+        $port = (int) substr($proxyServer->address(), strrpos($proxyServer->address(), ':') + 1);
+
+        foreach (['http', 'socks5'] as $scheme) {
+            $outcome = $this->probe(['url' => "http://site.test:{$s->port()}/fast", 'proxy' => ['url' => "{$scheme}://proxy.test:{$port}", 'username' => ProxyFixtureServer::USER]], $credentials, checker: $checker);
+            $this->assertSame(MonitorStatus::Down, $outcome->status, $scheme);
+        }
+
+        $this->assertSame([], $proxyServer->targets);
+    }
+
+    /**
+     * A resolver that answers each name from a list of successive answers (the last one repeats), counting lookups.
+     *
+     * @param  array<string, non-empty-list<non-empty-list<string>>>  $answers
+     */
+    private function sequenceResolver(array $answers, int &$lookups): DnsResolver
+    {
+        $count = function () use (&$lookups): void {
+            $lookups++;
+        };
+
+        return new class($answers, $count) implements DnsResolver
+        {
+            /** @var array<string, int> */
+            private array $calls = [];
+
+            /**
+             * @param  array<string, non-empty-list<non-empty-list<string>>>  $answers
+             */
+            public function __construct(private readonly array $answers, private readonly \Closure $count) {}
+
+            public function resolve(string $name, ?int $typeRestriction = null, ?Cancellation $cancellation = null): array
+            {
+                ($this->count)();
+                $list = $this->answers[$name] ?? throw new DnsException("No such host {$name}");
+                $call = $this->calls[$name] = ($this->calls[$name] ?? -1) + 1;
+                $ips = $list[min($call, count($list) - 1)];
+
+                return array_map(static fn (string $ip): DnsRecord => new DnsRecord($ip, str_contains($ip, ':') ? DnsRecord::AAAA : DnsRecord::A, null), $ips);
+            }
+
+            public function query(string $name, int $type, ?Cancellation $cancellation = null): array
+            {
+                return $this->resolve($name, $type, $cancellation);
+            }
+        };
+    }
+
+    /**
      * @param  list<string>  $blocked
      */
     private function checkerWithResolver(DnsResolver $resolver, array $blocked = []): HttpChecker

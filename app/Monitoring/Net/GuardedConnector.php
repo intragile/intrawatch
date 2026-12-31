@@ -27,7 +27,7 @@ final class GuardedConnector implements SocketConnector
 
     private readonly SocketConnector $inner;
 
-    public function __construct(DnsResolver $resolver, NetworkPolicy $policy, ?SocketConnector $inner = null)
+    public function __construct(DnsResolver $resolver, private readonly NetworkPolicy $policy, ?SocketConnector $inner = null)
     {
         $this->addresses = new AllowedAddressResolver($resolver, $policy);
         // The inner connector only ever receives literal IPs, so it never queries DNS itself.
@@ -69,6 +69,41 @@ final class GuardedConnector implements SocketConnector
         [$host] = $this->split($uri);
 
         $this->addresses->assertNotBlocked($host, $context?->getDnsTypeRestriction(), $cancellation ?? new NullCancellation);
+    }
+
+    /**
+     * Whether proxied targets are pinned to a checked IP (see tunnelTarget()).
+     */
+    public function pinsTunnelTargets(): bool
+    {
+        return $this->policy->pinsProxyTargets;
+    }
+
+    /**
+     * The target to hand a proxy tunnel, checked before the tunnel is opened.
+     *
+     * When the policy pins proxied targets (CHECK_PRIVATE_NETWORKS=deny) the host is resolved now, without a
+     * cached verdict, and the proxy receives the checked IP with the original port: it never resolves the name,
+     * so split-horizon DNS or rebinding at the proxy cannot lead it to a blocked address. The TLS peer name, SNI
+     * and the Host header still come from the request, not from this address. A host that does not resolve
+     * locally fails closed. Otherwise the target is checked on a best-effort basis (assertTunnelTarget()) and
+     * passed on unchanged.
+     *
+     * @throws BlockedTarget
+     * @throws ConnectException When the target is malformed, or a pinned host does not resolve.
+     */
+    public function tunnelTarget(SocketAddress|string $uri, ?ConnectContext $context = null, ?Cancellation $cancellation = null): SocketAddress|string
+    {
+        if (! $this->policy->pinsProxyTargets) {
+            $this->assertTunnelTarget($uri, $context, $cancellation);
+
+            return $uri;
+        }
+
+        [$host, $port] = $this->split($uri);
+        $ip = $this->addresses->resolveTunnelTarget($host, $context?->getDnsTypeRestriction(), $cancellation ?? new NullCancellation);
+
+        return new InternetAddress($ip, $port);
     }
 
     /**

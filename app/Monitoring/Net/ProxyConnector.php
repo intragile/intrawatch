@@ -15,9 +15,9 @@ use Amp\Socket\SocketConnector;
  * configured with a proxy never falls back to a direct connection.
  *
  * The target is checked against the network policy before the tunnel is asked for it, so a proxy cannot be used
- * to reach a blocked address: literal IPs are checked exactly, hostnames by a best-effort local resolution (see
- * GuardedConnector::assertTunnelTarget()). The hop to the proxy itself goes through the guarded connector inside
- * the tunnel.
+ * to reach a blocked address (see GuardedConnector::tunnelTarget()). With CHECK_PRIVATE_NETWORKS=deny the proxy
+ * is asked for the checked IP, never the name; otherwise literal IPs are checked exactly and hostnames by a
+ * best-effort local resolution. The hop to the proxy itself goes through the guarded connector inside the tunnel.
  *
  * The time spent on that local check is counted separately (guardNanoseconds()): the proxy resolves the name
  * itself, so the local lookup is not on the request path and the checker keeps it out of the measured latency.
@@ -50,12 +50,21 @@ final class ProxyConnector implements SocketConnector
         try {
             $started = hrtime(true);
             try {
-                $this->targets->assertTunnelTarget($uri, $context, $cancellation);
+                $target = $this->targets->tunnelTarget($uri, $context, $cancellation);
+            } catch (BlockedTarget $e) {
+                throw $e;
+            } catch (ConnectException $e) {
+                if ($this->targets->pinsTunnelTargets()) {
+                    // Fail closed: without a locally checked address there is nothing to hand the proxy.
+                    throw new ProxyFailure('Proxy target did not resolve', 0, $e);
+                }
+
+                throw $e;
             } finally {
                 $this->guardNanoseconds += hrtime(true) - $started;
             }
 
-            return $this->tunnel->connect($uri, $context, $cancellation);
+            return $this->tunnel->connect($target, $context, $cancellation);
         } catch (BlockedTarget|ProxyFailure $e) {
             throw $e;
         } catch (ConnectException $e) {

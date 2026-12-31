@@ -10,6 +10,7 @@ use Amp\Dns\DnsRecord;
 use Amp\Dns\DnsResolver;
 use Amp\Socket\ConnectContext;
 use Amp\Socket\ConnectException;
+use Amp\Socket\InternetAddress;
 use Amp\Socket\Socket;
 use Amp\Socket\SocketAddress;
 use Amp\Socket\SocketConnector;
@@ -210,6 +211,156 @@ class ProxyTunnelGuardTest extends TestCase
 
         $this->assertGreaterThanOrEqual(0.19, $proxy->guardNanoseconds() / 1e9);
         $this->assertSame(0, $tunnelCalls);
+    }
+
+    public function test_a_pinned_tunnel_target_is_resolved_every_time_without_the_cache(): void
+    {
+        $resolver = $this->guard(['example.test' => ['93.184.216.34']]);
+
+        $resolver->assertNotBlocked('example.test');
+        $targets = [$resolver->resolveTunnelTarget('example.test'), $resolver->resolveTunnelTarget('example.test')];
+
+        $this->assertSame(['93.184.216.34', '93.184.216.34'], $targets);
+
+        $this->assertSame(3, $this->lookups);
+    }
+
+    public function test_a_pinned_tunnel_target_is_never_allowed_by_an_earlier_verdict(): void
+    {
+        $answers = [['93.184.216.34'], ['169.254.169.254']];
+        $resolver = new AllowedAddressResolver($this->sequence($answers), new NetworkPolicy(self::BLOCKED));
+
+        $this->assertSame('93.184.216.34', $resolver->resolveTunnelTarget('rebind.test'));
+        $this->expectException(BlockedTarget::class);
+        $resolver->resolveTunnelTarget('rebind.test');
+    }
+
+    public function test_a_pinned_tunnel_target_reads_numeric_hosts_as_inet_aton_does(): void
+    {
+        $resolver = $this->guard([]);
+
+        $this->assertSame('93.184.216.34', $resolver->resolveTunnelTarget('1572395042'));
+        $this->assertSame('93.184.216.34', $resolver->resolveTunnelTarget('[93.184.216.34]'));
+        foreach (['2852039166', '0xa9fea9fe', '169.254.43518', '0251.0376.0251.0376'] as $host) {
+            try {
+                $resolver->resolveTunnelTarget($host);
+                $this->fail("{$host} was not blocked");
+            } catch (BlockedTarget) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->assertSame(0, $this->lookups);
+    }
+
+    public function test_a_pinned_tunnel_target_that_does_not_resolve_fails(): void
+    {
+        $resolver = $this->guard([]);
+
+        $this->expectException(ConnectException::class);
+        $resolver->resolveTunnelTarget('internal.test');
+    }
+
+    public function test_a_pinning_proxy_hands_the_tunnel_the_checked_address(): void
+    {
+        $targets = [];
+        $connector = new GuardedConnector($this->resolver(['example.test' => ['93.184.216.34']], 0.0, false), new NetworkPolicy(self::BLOCKED, pinsProxyTargets: true));
+        $proxy = new ProxyConnector($this->recordingTunnel($targets), $connector);
+
+        foreach (['example.test:443', 'tcp://example.test:80', '[2606:2800:220:1:248:1893:25c8:1946]:443'] as $uri) {
+            try {
+                $proxy->connect($uri);
+            } catch (ProxyFailure) {
+                // The fake tunnel never connects.
+            }
+        }
+
+        $this->assertSame(['93.184.216.34:443', '93.184.216.34:80', '[2606:2800:220:1:248:1893:25c8:1946]:443'], $targets);
+    }
+
+    public function test_a_pinning_proxy_fails_closed_when_the_target_does_not_resolve(): void
+    {
+        $targets = [];
+        $connector = new GuardedConnector($this->resolver([], 0.0, false), new NetworkPolicy(self::BLOCKED, pinsProxyTargets: true));
+        $proxy = new ProxyConnector($this->recordingTunnel($targets), $connector);
+
+        try {
+            $proxy->connect('internal.test:443');
+            $this->fail('An unresolvable target was tunnelled');
+        } catch (ProxyFailure $e) {
+            $this->assertSame('Proxy target did not resolve', $e->getMessage());
+        }
+
+        $this->assertSame([], $targets);
+    }
+
+    public function test_a_non_pinning_proxy_hands_the_tunnel_the_name(): void
+    {
+        $targets = [];
+        $proxy = new ProxyConnector($this->recordingTunnel($targets), $this->connector(['example.test' => ['93.184.216.34']]));
+
+        foreach (['example.test:443', 'internal.test:443'] as $uri) {
+            try {
+                $proxy->connect($uri);
+            } catch (ProxyFailure) {
+                // The fake tunnel never connects.
+            }
+        }
+
+        $this->assertSame(['example.test:443', 'internal.test:443'], $targets);
+    }
+
+    /**
+     * A tunnel that records the target it is asked for, as a string, and then fails.
+     *
+     * @param  list<string>  $targets
+     */
+    private function recordingTunnel(array &$targets): SocketConnector
+    {
+        $record = function (string $target) use (&$targets): void {
+            $targets[] = $target;
+        };
+
+        return new class($record) implements SocketConnector
+        {
+            public function __construct(private readonly \Closure $record) {}
+
+            public function connect(SocketAddress|string $uri, ?ConnectContext $context = null, ?Cancellation $cancellation = null): Socket
+            {
+                ($this->record)($uri instanceof InternetAddress ? $uri->toString() : (string) $uri);
+
+                throw new ConnectException('The fake tunnel never connects');
+            }
+        };
+    }
+
+    /**
+     * A resolver that gives successive answers for any name (the last one repeats).
+     *
+     * @param  non-empty-list<non-empty-list<string>>  $answers
+     */
+    private function sequence(array $answers): DnsResolver
+    {
+        return new class($answers) implements DnsResolver
+        {
+            private int $call = 0;
+
+            /**
+             * @param  non-empty-list<non-empty-list<string>>  $answers
+             */
+            public function __construct(private readonly array $answers) {}
+
+            public function resolve(string $name, ?int $typeRestriction = null, ?Cancellation $cancellation = null): array
+            {
+                $ips = $this->answers[min($this->call++, count($this->answers) - 1)];
+
+                return array_map(static fn (string $ip): DnsRecord => new DnsRecord($ip, DnsRecord::A, null), $ips);
+            }
+
+            public function query(string $name, int $type, ?Cancellation $cancellation = null): array
+            {
+                return $this->resolve($name, $type, $cancellation);
+            }
+        };
     }
 
     private function assertBlocked(AllowedAddressResolver $resolver, string $host): void
