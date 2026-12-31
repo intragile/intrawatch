@@ -74,12 +74,13 @@ want_platforms="$(jq -r '[.output.platforms[].manifest_digest] | sort | join(" "
 
 commit="$(jq -r '.source.commit // .commit' "$MANIFEST")"
 version="$(jq -r '.version' "$MANIFEST")"
-declare -A config_of=()
+# platform=config digest lines (macOS ships bash 3.2, which has no associative arrays).
+config_of=""
 for digest in $(jq -r '.manifests[] | select(.platform.os != "unknown") | .digest' <<<"$index"); do
   platform="$(jq -r --arg d "$digest" '.manifests[] | select(.digest == $d) | .platform | "\(.os)/\(.architecture)\(if .variant then "/" + .variant else "" end)"' <<<"$index")"
   manifest="$(checked_blob "$digest")" || continue
   config_digest="$(jq -r '.config.digest' <<<"$manifest")"
-  config_of["$platform"]="$config_digest"
+  config_of+="${platform}=${config_digest}"$'\n'
   if config="$(checked_blob "$config_digest")"; then
     revision="$(jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' <<<"$config")"
     label_version="$(jq -r '.config.Labels["org.opencontainers.image.version"] // empty' <<<"$config")"
@@ -111,7 +112,7 @@ if [[ -n "$LOADED" ]]; then
   arch="$(timeout 60 docker image inspect "$LOADED" --format '{{.Os}}/{{.Architecture}}{{if .Variant}}/{{.Variant}}{{end}}')"
   if [[ "$id" == "$index_digest" ]]; then
     ok "loaded ${LOADED}: image ID is the index digest (containerd image store)"
-  elif [[ -n "${config_of[$arch]:-}" && "$id" == "${config_of[$arch]}" ]]; then
+  elif [[ -n "$arch" && "$id" == "$(sed -n "s#^${arch}=##p" <<<"$config_of" | head -n 1)" ]]; then
     ok "loaded ${LOADED}: image ID is the ${arch} config digest (classic image store)"
   else
     bad "loaded ${LOADED}: image ID ${id} is neither the index digest nor the ${arch} config digest"
