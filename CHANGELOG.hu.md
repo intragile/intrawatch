@@ -38,13 +38,20 @@ figyeléséhez állítsd `allow`-ra.
   ellenőrzéstípusnál, átirányításnál, proxynál és csatornánál elutasítja; új
   példányon ez az alapértelmezés, a frissített példányok a változó
   beállításáig a korábbi viselkedést tartják meg (lásd a fenti teendőt). A
-  tiltott célok üzenete `Blocked by network policy`.
+  tiltott célok üzenete `Blocked by network policy`. `deny` esetén a proxyt
+  használó monitor a hosztnév helyett az ellenőrzött IP-címet adja át a
+  proxynak, így a proxy saját DNS-e nem vezetheti privát címre; a csak a proxy
+  által feloldható nevek ekkor `Proxy connection failed` hibát adnak, a
+  geo-DNS pedig az IntraWatch gépét követi. A `Host` fejléc, az SNI és a
+  tanúsítvány-ellenőrzés megtartja a hosztnevet.
 - A PHP-függőségek a meglévő verziótartományokon belül frissültek
   (Laravel 13.50, Symfony 7.4.28, Reverb 1.15, Fortify 1.45, Carbon 3.17,
   Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7). Minden
   Symfony-komponens a 7.4 hosszú támogatású ágon van: a Laravellel érkezett
   8.0-s és 8.1-es komponensek visszakerültek 7.4-re, és ott is maradnak. A
-  `composer audit` nem jelez advisoryt. A javított 27 magas súlyosságú
+  Symfony polyfillek (1.x) és contractok (3.x) saját verzióvonalon vannak, és
+  a jelenlegi kiadásukon maradnak; ugyanazok a kompatibilitási tesztek és
+  függőségaudit vonatkoznak rájuk. A `composer audit` nem jelez advisoryt. A javított 27 magas súlyosságú
   advisory: PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs és PKSA-vkg8-98zx-4wms
   (email-validator, amely az e-mail csatornák és a meghívók címzettjeit
   ellenőrzi), PKSA-7567-ypy7-f3yn / CVE-2026-142610 (framework),
@@ -58,12 +65,17 @@ figyeléséhez állítsd `allow`-ra.
   PKSA-51x2-hcjg-hjwy, PKSA-73wk-b4rq-m6qs, PKSA-dns6-y2zs-tvqb,
   PKSA-rw88-g4yh-mc3d), amelyeket az IntraWatch nem futtat, mert a passkey
   nincs bekapcsolva. A többit nem elemeztük egyenként; tekintse őket
-  relevánsnak.
+  relevánsnak. A spomky-labs/cbor-php közepes súlyosságú
+  PKSA-mrw2-86qh-r9n4 (GHSA-g5f9-xc77-6mhq) advisoryja is javítva van
+  (3.5.2); a csomagot csak a passkey-csomagok használják.
 - Az élő frissítések websocket-szervere alapértelmezésben legfeljebb 500
   kapcsolatot és kapcsolatonként 20 csatornát fogad
   (`REVERB_APP_MAX_CONNECTIONS`, `REVERB_APP_MAX_CHANNELS_PER_CONNECTION`), és
   saját memóriakorláttal fut (`REVERB_MEMORY_LIMIT`, 256M), így websocket-
-  kliensek tömege már nem tudja kimeríteni sem őt, sem a konténert. Egy élő
+  kliensek tömege már nem tudja kimeríteni sem őt, sem a konténert. A korlát
+  PHP heap-korlát: maga a folyamat egy flood alatt kb. 286 MB-ot mért, és a
+  következő újraindulásáig e közelében maradhat, ezért a konténer
+  méretezésénél kb. 300 MB-ot számolj neki (lásd a README-t). Egy élő
   frissítés továbbítása 5 másodperc után feladja (`REVERB_PUBLISH_TIMEOUT`).
 - Az ellenőrzések nem érnek el egy tiltott címet az azt beágyazó IPv6
   formákon (SIIT, helyi NAT64, Teredo) keresztül sem, a `0.0.0.0` és a `::`

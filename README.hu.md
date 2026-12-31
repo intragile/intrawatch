@@ -314,7 +314,7 @@ van). A PHP nem küld `X-Powered-By` fejlécet, és minden válasz
 | `REVERB_ALLOWED_ORIGINS` | üres | Az `APP_URL` hosztján kívüli hosztnevek, amelyek oldalai megnyithatják a websocketet: vesszővel elválasztott hosztok port nélkül, vagy minták, például `*.example.org`; a `*` bármely origint enged (nem ajánlott) |
 | `REVERB_APP_MAX_CONNECTIONS` | `500` | Ennyi websocket-kapcsolatot fogad az élő frissítések szervere; a továbbiakat elutasítja (4004-es Pusher-hiba), az admin felület ilyenkor offline-nak mutatja az élő frissítést, és akkor tölti újra a listáit, amikor az ablak újra fókuszba kerül. Maradjon jóval 1 000 alatt: a szerver nagyjából 1 000-nél több socketet nem tud figyelni (lásd [Biztonság](#biztonság)) |
 | `REVERB_APP_MAX_CHANNELS_PER_CONNECTION` | `20` | Ennyi csatornára iratkozhat fel egy websocket-kapcsolat; az admin felület egyet használ |
-| `REVERB_MEMORY_LIMIT` | `256M` | Csak a websocket-szerver PHP-memóriakorlátja; ha eléri, csak ez a szerver indul újra |
+| `REVERB_MEMORY_LIMIT` | `256M` | Csak a websocket-szerver PHP heap-korlátja (`memory_limit`), nem a folyamat memóriájának korlátja; ha a heap eléri, csak ez a szerver indul újra (lásd [A websocket-szerver memóriája](#a-websocket-szerver-memóriája)) |
 | `REVERB_PUBLISH_TIMEOUT` | `5` | Ennyi másodpercig vár az alkalmazás, amikor egy élő frissítést átad a websocket-szervernek; a lassabbat naplózza és kihagyja |
 | `WORKSPACE_CREATORS` | `owners` | Ki hozhat létre munkaterületet: `owners`, `anyone` vagy `none` (lásd [Tagok és meghívók](#tagok-és-meghívók)) |
 | `INVITATIONS_PER_HOUR` | `30` | Egy munkaterület által óránként küldhető tagmeghívók |
@@ -332,6 +332,36 @@ beállításra, valamint kikommentezett PostgreSQL- és MySQL-szolgáltatásokra
 portot csak a `127.0.0.1` címen teszi elérhetővé, az ugyanazon a gépen futó
 reverse proxy számára; minden interfészen csak akkor publikáld, ha ez a
 szándékod.
+
+### A websocket-szerver memóriája
+
+Az élő frissítések websocket-szerverének (Reverb) memóriahasználatát négy
+különböző dolog határozza meg; a gép méretezésénél vagy a konténer
+memóriakorlátjának megadásánál ezeket tartsd külön:
+
+- **PHP heap-korlát.** A `REVERB_MEMORY_LIMIT` (256M) a Reverb-folyamat PHP
+  `memory_limit` értéke. Azt korlátozza, amennyit maga a PHP lefoglal, nem
+  azt, amennyi memóriát a folyamat elfoglal.
+- **A folyamat memóriája (RSS).** A folyamat rezidens memóriája nagyobb a
+  heapnél. Az 1.4.2-es image tesztjeinkben egy websocket-flood az
+  alapértelmezett korláttal kb. 286 MB-ig vitte a Reverb-folyamatot, kb. 30
+  MB-tal a heap-korlát fölé (`64M`-mel kb. 96 MB-ig). A flood után az utolsó
+  Reverb-folyamat a következő újraindulásáig kb. 273 MB-on maradt, mert a PHP
+  nem adja vissza a memóriát a rendszernek; az élő frissítések közben
+  működtek. Ezek egy tesztkörnyezet mérései, nem garantált felső határok.
+- **Újraindítás.** Ha a heap eléri a korlátot, a PHP végzetes hibával leállítja
+  a Reverbet, és a supervisord csak ezt a programot indítja újra. Az
+  ellenőrzések, az értesítések és a webes felület tovább futnak; a kapcsolódó
+  böngészők egy pillanatra elveszítik az élő frissítést, majd újracsatlakoznak.
+- **A konténer.** A Reverb csak egy a folyamatok közül: a webszerver, az
+  ellenőrző worker-ek (`CHECK_WORKERS`), a queue-worker-ek és az ütemező saját
+  memóriát igényelnek, amely a monitoraidtól és a terheléstől függ. A fenti
+  Reverb-értékek a konténer teljes igényének csak egy részét adják.
+
+Kiindulásként az alapértelmezett korláttal kb. 300 MB-ot számolj a Reverbnek,
+a konténer többi részének igényén felül; ez méretezési javaslat, nem garancia.
+Alacsonyabb `REVERB_MEMORY_LIMIT` ezt csökkenti. Ha konténer-memóriakorlátot
+állítasz be, a saját terhelésed mellett mért teljes igényből indulj ki.
 
 ### Migrálás Uptime Kumából
 
@@ -522,12 +552,26 @@ a `CHECK_ALLOW_METADATA=1` mellett is tiltja.
 Ha egy HTTP monitor proxyt használ, a proxyt és a valódi célt is, minden
 átirányításnál, összeveti a rendszer ezekkel a listákkal. A literális IP-címet
 pontosan, a numerikus hosztot (például `2852039166` vagy `0xa9fea9fe`) annak az
-IPv4-címnek megfelelően, ahogy a proxy olvasná, a hosztnevet pedig egy
-legfeljebb egy másodperces helyi névfeloldással ellenőrzi. Az a név, amely
-helyben nem oldható fel, engedélyezett, mert a proxy olyan neveket is
-feloldhat, amelyeket a worker nem; a proxy egy nevet másként is feloldhat
-(split-horizon DNS, rebinding), ezért hosztneveknél a valódi határt továbbra
-is a proxy saját kimenő szabályai jelentik.
+IPv4-címnek megfelelően ellenőrzi, ahogy a proxy olvasná. A hosztnév kezelése a
+`CHECK_PRIVATE_NETWORKS` értékétől függ:
+
+- `deny` esetén az IntraWatch minden kapcsolatnál, átirányításnál és
+  újrapróbálkozásnál maga oldja fel a nevet, és a proxynak a név helyett az
+  ellenőrzött IP-címet adja át (SOCKS5-kérésben IPv4- vagy IPv6-címként, HTTP
+  `CONNECT`-ben `ip:port` alakban). Több engedélyezett cím közül az elsőt
+  használja, az IPv4-et az IPv6 előtt; tiltott címet soha. A proxy így nem
+  oldhatja fel a nevet privát címre. A `Host` fejléc, a TLS-szervernév (SNI)
+  és a tanúsítvány-ellenőrzés továbbra is az URL hosztnevét használja. Az a
+  név, amely az IntraWatch gépén nem oldható fel, `Proxy connection failed`
+  hibát ad, így csak a proxy DNS-e által ismert nevek (split-horizon DNS)
+  proxyn át nem figyelhetők, a geo-DNS válaszok pedig az IntraWatch gépének
+  helyét követik, nem a proxyét.
+- `allow` esetén a név a proxyhoz kerül, amely maga oldja fel; az IntraWatch
+  előtte csak akkor utasítja el, ha egy legfeljebb egy másodperces helyi
+  feloldás tiltott címet talál. Az a név, amely helyben nem oldható fel,
+  engedélyezett, és a proxy egy nevet másként is feloldhat (split-horizon DNS,
+  rebinding), így ott a valódi határt a proxy saját kimenő szabályai
+  jelentik.
 
 Ha egy tárolt titkokkal rendelkező monitor módosítása megváltoztatja, hová
 csatlakozik (`http`: `url` vagy `proxy.url`, a proxy eltávolítását is
