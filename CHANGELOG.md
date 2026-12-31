@@ -44,6 +44,9 @@ monitor internal services.
   Guzzle 7.19, CommonMark 2.13, egulias/email-validator 4.0.7). Every
   Symfony component is on the 7.4 long-term support line; the 8.0 and 8.1
   components that had come in with Laravel are back on 7.4 and held there.
+  The Symfony polyfills (1.x) and contracts (3.x) have version lines of their
+  own and stay on their current releases; they are covered by the same
+  compatibility tests and dependency audit.
   `composer audit` reports no advisories. The 27 high-severity advisories
   fixed are PKSA-q5t3-8g8c-p7t9, PKSA-drj8-zmg7-q2hs and PKSA-vkg8-98zx-4wms
   (email-validator, which checks the recipients of email channels and
