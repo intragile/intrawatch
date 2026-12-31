@@ -33,7 +33,7 @@ class TcpCheckerTest extends TestCase
         $outcome = $this->probe('evil.test', 80, 5, ['evil.test' => ['169.254.169.254']], '169.254.169.254/32');
 
         $this->assertSame(MonitorStatus::Down, $outcome->status);
-        $this->assertSame('Blocked target', $outcome->message);
+        $this->assertSame('Blocked by network policy', $outcome->message);
     }
 
     public function test_blocked_literal_ip_is_denied_and_allowed_address_is_preferred(): void
@@ -44,7 +44,7 @@ class TcpCheckerTest extends TestCase
         $port = $address->getPort();
 
         $literal = $this->probe('127.0.0.1', $port, 5, [], '127.0.0.0/8');
-        $this->assertSame('Blocked target', $literal->message);
+        $this->assertSame('Blocked by network policy', $literal->message);
 
         // One blocked and one allowed record: the allowed one is used.
         $mixed = $this->probe('mixed.test', $port, 5, ['mixed.test' => ['169.254.169.254', '127.0.0.1']], '169.254.169.254/32');

@@ -53,7 +53,7 @@ final class TcpChecker implements Checker
 
             return CheckOutcome::down("Timed out after {$spec->timeoutSeconds} s");
         } catch (BlockedTarget) {
-            return CheckOutcome::down('Blocked target');
+            return CheckOutcome::down('Blocked by network policy');
         } catch (ConnectException $e) {
             return CheckOutcome::down($this->describe($e, $spec->timeoutSeconds));
         } catch (Throwable $e) {

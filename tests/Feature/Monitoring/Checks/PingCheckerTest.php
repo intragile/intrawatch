@@ -49,7 +49,7 @@ class PingCheckerTest extends TestCase
         $outcome = $checker->check($spec, new NullCancellation);
 
         $this->assertSame(MonitorStatus::Down, $outcome->status);
-        $this->assertSame('Blocked target', $outcome->message);
+        $this->assertSame('Blocked by network policy', $outcome->message);
     }
 
     public function test_ping_reports_loss_when_nobody_answers(): void

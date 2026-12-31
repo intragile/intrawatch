@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Listeners\StampStatusPages;
+use App\Monitoring\Net\PrivateNetworkMode;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,9 @@ abstract class TestCase extends BaseTestCase
         ]);
         Cache::forgetDriver('status_pages');
         StampStatusPages::reset();
+
+        // The private network mode is resolved once per process; every test starts from its own configuration.
+        PrivateNetworkMode::forget();
 
         // Session garbage collection runs on a random 2 in 100 requests. With the database driver it deletes
         // expired session rows that a test stored on purpose, so a test would fail about once in ten runs.

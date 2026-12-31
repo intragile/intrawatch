@@ -8,6 +8,7 @@ use App\Monitoring\Domain\DomainExpiryService;
 use App\Monitoring\Engine\DeadlineEvaluator;
 use App\Monitoring\Engine\MaintenanceOracle;
 use App\Monitoring\Engine\ResultRecorder;
+use App\Monitoring\Net\PrivateNetworkMode;
 use App\Monitoring\Worker\Clock;
 use App\Monitoring\Worker\Heartbeat;
 use App\Monitoring\Worker\MonitorLoader;
@@ -48,6 +49,16 @@ class WorkerCommand extends Command
             $this->error('The check worker needs a real queue connection: QUEUE_CONNECTION is sync.');
 
             return self::FAILURE;
+        }
+
+        // Logged at every start, so an instance that kept private networks across the upgrade keeps being told.
+        ['mode' => $mode, 'source' => $source] = PrivateNetworkMode::resolve();
+        if ($source === PrivateNetworkMode::SOURCE_UPGRADE) {
+            $this->warn('Private networks: allow, kept from before the upgrade. Every monitor and channel editor can reach '
+                .'the networks this container reaches. Set CHECK_PRIVATE_NETWORKS=allow to keep it, or deny to block them; '
+                .'`php artisan intrawatch:network-policy` lists what deny blocks.');
+        } else {
+            $this->line("Private networks: {$mode}".($source === PrivateNetworkMode::SOURCE_DEFAULT ? ' (default for a new instance)' : ''));
         }
 
         $scheduler = new Scheduler(

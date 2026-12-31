@@ -9,6 +9,7 @@ use App\Alerting\Messages\OutgoingNotification;
 use App\Alerting\Transport\AddressResolver;
 use App\Alerting\Transport\DeliveryFailure;
 use App\Enums\ChannelType;
+use App\Monitoring\Net\PrivateNetworkMode;
 use Illuminate\Mail\Transport\ArrayTransport;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mailer\Envelope;
@@ -150,6 +151,22 @@ class EmailSenderTest extends TestCase
         }
     }
 
+    public function test_private_network_deny_refuses_a_private_smtp_host_before_connecting(): void
+    {
+        config(['monitoring.worker.private_networks' => 'deny', 'monitoring.worker.blocked_networks' => []]);
+        PrivateNetworkMode::forget();
+        $spec = new ChannelSpec(1, 1, ChannelType::Email, ['to' => ['a@example.test'], 'smtp' => ['host' => 'mail.lan', 'from_address' => 'alerts@example.test']], []);
+
+        try {
+            $this->sender(resolved: '192.168.1.25')->send($spec, $this->notification(), 'iw-1');
+            $this->fail('Expected DeliveryFailure');
+        } catch (DeliveryFailure $e) {
+            $this->assertSame('Blocked by network policy', $e->getMessage());
+            $this->assertTrue($e->permanent);
+            $this->assertSame([], $this->built);
+        }
+    }
+
     public function test_blocked_or_unresolvable_smtp_hosts_are_refused_before_connecting(): void
     {
         config(['monitoring.worker.blocked_networks' => ['10.0.0.0/8']]);
@@ -160,7 +177,7 @@ class EmailSenderTest extends TestCase
             $sender->send($spec, $this->notification(), 'iw-1');
             $this->fail('Expected DeliveryFailure');
         } catch (DeliveryFailure $e) {
-            $this->assertSame('Blocked target', $e->getMessage());
+            $this->assertSame('Blocked by network policy', $e->getMessage());
             $this->assertTrue($e->permanent);
             $this->assertSame([], $this->built);
         }

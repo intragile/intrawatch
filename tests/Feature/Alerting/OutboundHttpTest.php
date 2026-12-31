@@ -91,7 +91,7 @@ class OutboundHttpTest extends TestCase
 
         foreach (['http://169.254.169.254/latest', 'http://127.0.0.1:1/', 'http://[::ffff:127.0.0.1]/', 'http://mixed.test/'] as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
-            $this->assertSame('Blocked target', $e->getMessage(), $url);
+            $this->assertSame('Blocked by network policy', $e->getMessage(), $url);
             $this->assertTrue($e->permanent);
         }
     }
@@ -104,7 +104,7 @@ class OutboundHttpTest extends TestCase
 
         config(['monitoring.worker.blocked_networks' => ['127.0.0.0/8']]);
         $e = $this->failure(fn () => $this->http()->send('GET', "http://127.0.0.1:{$this->port}/"));
-        $this->assertSame('Blocked target', $e->getMessage());
+        $this->assertSame('Blocked by network policy', $e->getMessage());
     }
 
     public function test_invalid_urls_and_dns_failures(): void
@@ -273,7 +273,7 @@ class OutboundHttpTest extends TestCase
 
         foreach (['http://169.254.170.2/', 'http://[64:ff9b::a9fe:a9fe]/', 'http://100.100.100.200/', 'http://[fe80::1]/', 'http://0.0.0.0:8080/', 'http://0.1.2.3/', 'http://[::]:8080/', 'http://[2002:7f00:1::1]/'] as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
-            $this->assertSame('Blocked target', $e->getMessage(), $url);
+            $this->assertSame('Blocked by network policy', $e->getMessage(), $url);
         }
 
         $this->startServer();
@@ -287,7 +287,7 @@ class OutboundHttpTest extends TestCase
 
         foreach (['http://169.254.169.254/', 'http://169.254.170.23/', 'http://[fd00:ec2::254]/', 'http://[fd20:ce::254]/', 'http://100.100.100.200/', 'http://10.1.1.1/'] as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
-            $this->assertSame('Blocked target', $e->getMessage(), $url);
+            $this->assertSame('Blocked by network policy', $e->getMessage(), $url);
             $this->assertTrue($e->permanent, $url);
         }
     }
@@ -303,14 +303,14 @@ class OutboundHttpTest extends TestCase
         ];
         foreach ($urls as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
-            $this->assertSame('Blocked target', $e->getMessage(), $url);
+            $this->assertSame('Blocked by network policy', $e->getMessage(), $url);
             $this->assertTrue($e->permanent, $url);
         }
 
         foreach (['http://public.test:0/', 'https://public.test:0/hook', 'http://127.0.0.1:0/'] as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
             $this->assertTrue($e->permanent, $url);
-            $this->assertContains($e->getMessage(), ['Invalid target URL', 'Blocked target'], $url);
+            $this->assertContains($e->getMessage(), ['Invalid target URL', 'Blocked by network policy'], $url);
         }
     }
 
@@ -321,7 +321,7 @@ class OutboundHttpTest extends TestCase
 
         foreach (['http://[::ffff:7f00:1]/', 'http://v6.test/'] as $url) {
             $e = $this->failure(fn () => $this->http()->send('GET', $url));
-            $this->assertSame('Blocked target', $e->getMessage(), $url);
+            $this->assertSame('Blocked by network policy', $e->getMessage(), $url);
         }
     }
 

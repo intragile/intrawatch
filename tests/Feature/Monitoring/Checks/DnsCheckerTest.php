@@ -312,7 +312,7 @@ class DnsCheckerTest extends TestCase
                 $outcome = (new DnsChecker(new ResolverFactory, new NetworkPolicy(['127.0.0.0/8', '::1/128'])))
                     ->check($this->spec(['resolver' => $address]), new NullCancellation);
 
-                $this->assertSame('Blocked target', $outcome->message, $address);
+                $this->assertSame('Blocked by network policy', $outcome->message, $address);
             }
             $this->assertSame(0, $server->received);
         } finally {

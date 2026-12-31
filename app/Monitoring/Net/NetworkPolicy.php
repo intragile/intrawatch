@@ -48,12 +48,24 @@ final class NetworkPolicy
     ];
 
     /**
+     * The networks CHECK_PRIVATE_NETWORKS=deny adds: NON_PUBLIC_NETWORKS without the translation prefixes
+     * (NAT64, 6to4). A translated address is still checked as the IPv4 address it embeds (see allows()), so a
+     * private address behind NAT64 stays blocked while a public one, which an IPv6-only network with DNS64
+     * reaches only that way, stays reachable.
+     */
+    public const PRIVATE_NETWORKS = [
+        '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24',
+        '192.168.0.0/16', '198.18.0.0/15', '224.0.0.0/4', '240.0.0.0/4',
+        '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8',
+    ];
+
+    /**
      * The configured policy plus every non-public network, for traffic to domain registries and IANA, whose
      * servers are always public. A redirect or a referral can then never reach an internal host.
      */
     public static function forRegistries(): self
     {
-        return new self([...self::fromConfig()->networks, ...self::NON_PUBLIC_NETWORKS]);
+        return new self([...self::fromConfig(denyPrivate: false)->networks, ...self::NON_PUBLIC_NETWORKS]);
     }
 
     /**
@@ -66,25 +78,34 @@ final class NetworkPolicy
         ...self::METADATA_NETWORKS, '169.254.0.0/16', 'fe80::/10', '64:ff9b::/96', '2002::/16', '0.0.0.0/8', '::/128',
     ];
 
-    public static function forNotifications(): self
+    /**
+     * @param  bool|null  $denyPrivate  Whether PRIVATE_NETWORKS are blocked too; null follows PrivateNetworkMode.
+     */
+    public static function forNotifications(?bool $denyPrivate = null): self
     {
-        return new self([...self::fromConfig()->networks, ...self::NOTIFICATION_BLOCKED_NETWORKS]);
+        return new self([...self::fromConfig($denyPrivate)->networks, ...self::NOTIFICATION_BLOCKED_NETWORKS]);
     }
 
     /**
      * The monitor policy: the configured networks plus the built-in metadata list, which only
-     * monitoring.worker.allow_metadata removes. The configured list extends the built-in one, never replaces it.
+     * monitoring.worker.allow_metadata removes, plus PRIVATE_NETWORKS when PrivateNetworkMode denies them. The
+     * configured list extends the built-in ones, never replaces them. The notification policy builds on this
+     * one, so the private network mode applies to notifications too.
+     *
+     * @param  bool|null  $denyPrivate  Whether PRIVATE_NETWORKS are blocked; null follows PrivateNetworkMode.
      */
-    public static function fromConfig(): self
+    public static function fromConfig(?bool $denyPrivate = null): self
     {
         $configured = array_values(array_filter(
             (array) config('monitoring.worker.blocked_networks', []),
             is_string(...),
         ));
 
-        return new self(config('monitoring.worker.allow_metadata', false) === true
+        $networks = config('monitoring.worker.allow_metadata', false) === true
             ? $configured
-            : [...$configured, ...self::METADATA_NETWORKS]);
+            : [...$configured, ...self::METADATA_NETWORKS];
+
+        return new self(($denyPrivate ?? PrivateNetworkMode::denies()) ? [...$networks, ...self::PRIVATE_NETWORKS] : $networks);
     }
 
     /**

@@ -288,7 +288,7 @@ class TlsCheckerTest extends TestCase
         $server->stop();
 
         $this->assertSame('Connection refused', $this->probe(['port' => $port])->message);
-        $this->assertSame('Blocked target', $this->probe(['port' => $port], checker: $this->checker(['127.0.0.0/8']))->message);
+        $this->assertSame('Blocked by network policy', $this->probe(['port' => $port], checker: $this->checker(['127.0.0.0/8']))->message);
     }
 
     public function test_weak_cipher_degrades_only_when_ciphers_are_checked(): void

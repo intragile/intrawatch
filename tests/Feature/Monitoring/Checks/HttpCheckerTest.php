@@ -305,10 +305,10 @@ class HttpCheckerTest extends TestCase
         $s = $this->server();
         $checker = $this->checker(['evil.test' => ['127.0.0.2']], ['127.0.0.2/32']);
 
-        $this->assertDown('Blocked target', $this->probe(['url' => "http://evil.test:{$s->port()}/fast"], checker: $checker));
+        $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://evil.test:{$s->port()}/fast"], checker: $checker));
 
         $target = rawurlencode("http://evil.test:{$s->port()}/fast");
-        $this->assertDown('Blocked target', $this->probe(['url' => $s->url('/redirect-to?target='.$target)], checker: $checker));
+        $this->assertDown('Blocked by network policy', $this->probe(['url' => $s->url('/redirect-to?target='.$target)], checker: $checker));
     }
 
     public function test_connection_refused(): void
@@ -412,7 +412,7 @@ class HttpCheckerTest extends TestCase
         $checker = $this->checker(blocked: ['169.254.169.254/32']);
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => "http://169.254.169.254:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://169.254.169.254:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame([], $proxyServer->targets);
@@ -424,7 +424,7 @@ class HttpCheckerTest extends TestCase
         $checker = $this->checker(['meta.test' => ['169.254.169.254']], ['169.254.169.254/32']);
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => "http://meta.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://meta.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame([], $proxyServer->targets);
@@ -437,7 +437,7 @@ class HttpCheckerTest extends TestCase
         $target = rawurlencode("http://169.254.169.254:{$s->port()}/fast");
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => $s->url('/redirect-to?target='.$target), 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => $s->url('/redirect-to?target='.$target), 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame(["127.0.0.1:{$s->port()}", "127.0.0.1:{$s->port()}"], $proxyServer->targets);
@@ -464,7 +464,7 @@ class HttpCheckerTest extends TestCase
         $checker = $this->checker(blocked: ['169.254.169.254/32']);
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => "http://{$host}:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://{$host}:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame([], $proxyServer->targets);
@@ -477,7 +477,7 @@ class HttpCheckerTest extends TestCase
         $target = rawurlencode("http://2852039166:{$s->port()}/fast");
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => $s->url('/redirect-to?target='.$target), 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => $s->url('/redirect-to?target='.$target), 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame(["127.0.0.1:{$s->port()}", "127.0.0.1:{$s->port()}"], $proxyServer->targets);
@@ -547,7 +547,7 @@ class HttpCheckerTest extends TestCase
         $checker = $this->checkerWithResolver($this->slowResolver(['meta.test' => ['169.254.169.254']], $lookups), ['169.254.169.254/32']);
 
         foreach (['http', 'socks5'] as $scheme) {
-            $this->assertDown('Blocked target', $this->probe(['url' => "http://meta.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
+            $this->assertDown('Blocked by network policy', $this->probe(['url' => "http://meta.test:{$s->port()}/fast", 'proxy' => $this->proxyConfig($scheme, $proxyServer)], $credentials, checker: $checker));
         }
 
         $this->assertSame(1, $lookups);

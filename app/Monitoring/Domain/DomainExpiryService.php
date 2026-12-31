@@ -474,7 +474,7 @@ class DomainExpiryService
     {
         for ($current = $e; $current !== null; $current = $current->getPrevious()) {
             if ($current instanceof BlockedTarget) {
-                return 'Blocked target';
+                return 'Blocked by network policy';
             }
             if ($current instanceof ConnectException) {
                 return 'Connection failed';

@@ -77,7 +77,7 @@ final class EmailSender implements ChannelSender
         $policy = NetworkPolicy::forNotifications();
         foreach ($addresses as $address) {
             if (! $policy->allows($address)) {
-                throw new DeliveryFailure('Blocked target', permanent: true);
+                throw new DeliveryFailure('Blocked by network policy', permanent: true);
             }
         }
 

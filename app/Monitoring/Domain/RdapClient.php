@@ -227,7 +227,7 @@ final class RdapClient
 
         for ($previous = $e->getPrevious(); $previous !== null; $previous = $previous->getPrevious()) {
             if ($previous instanceof BlockedTarget) {
-                return 'Blocked target';
+                return 'Blocked by network policy';
             }
             if ($previous instanceof ConnectException) {
                 return 'Connection failed';

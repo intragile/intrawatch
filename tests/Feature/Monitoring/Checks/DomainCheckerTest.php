@@ -640,7 +640,7 @@ class DomainCheckerTest extends TestCase
             new SystemClock,
         );
 
-        $this->assertSame('Lookup failed: Blocked target', $this->probe($service, 'example.com')->message);
+        $this->assertSame('Lookup failed: Blocked by network policy', $this->probe($service, 'example.com')->message);
         $this->assertSame([], $this->rdap()->requests);
     }
 

@@ -87,7 +87,7 @@ final class AllowedAddressResolver
 
         $allowed = array_values(array_filter($addresses, $this->policy->allows(...)));
         if ($allowed === []) {
-            throw new BlockedTarget('Blocked target');
+            throw new BlockedTarget('Blocked by network policy');
         }
 
         return $allowed;
@@ -118,7 +118,7 @@ final class AllowedAddressResolver
             // dotted forms (2852039166, 0xa9fea9fe, 169.254.43518) as IPv4. Check the address it will reach.
             $address = self::inetAton($host);
             if ($address === null) {
-                throw new BlockedTarget('Blocked target');
+                throw new BlockedTarget('Blocked by network policy');
             }
             $addresses = [$address];
         } else {
@@ -129,7 +129,7 @@ final class AllowedAddressResolver
 
         foreach ($addresses as $address) {
             if (! $this->policy->allows($address)) {
-                throw new BlockedTarget('Blocked target');
+                throw new BlockedTarget('Blocked by network policy');
             }
         }
     }
@@ -148,7 +148,7 @@ final class AllowedAddressResolver
         $cached = $this->verdicts[$key] ?? null;
         if ($cached !== null && $cached['expires'] > $now) {
             if ($cached['blocked']) {
-                throw new BlockedTarget('Blocked target');
+                throw new BlockedTarget('Blocked by network policy');
             }
 
             return;
@@ -177,7 +177,7 @@ final class AllowedAddressResolver
             if (! $this->policy->allows($record->getValue())) {
                 $this->remember($key, true, self::BLOCKED_TTL, $now);
 
-                throw new BlockedTarget('Blocked target');
+                throw new BlockedTarget('Blocked by network policy');
             }
         }
 

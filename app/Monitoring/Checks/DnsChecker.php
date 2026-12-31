@@ -39,7 +39,7 @@ final class DnsChecker implements Checker
         $address = is_string($config['resolver'] ?? null) ? $config['resolver'] : null;
         $type = RecordFormatter::TYPES[$typeName] ?? DnsRecord::A;
         if ($address !== null && ! $this->allowed($address)) {
-            return CheckOutcome::down('Blocked target');
+            return CheckOutcome::down('Blocked by network policy');
         }
 
         $started = hrtime(true);

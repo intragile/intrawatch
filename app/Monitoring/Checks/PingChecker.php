@@ -80,7 +80,7 @@ final class PingChecker implements Checker
 
             return CheckOutcome::down("Timed out after {$spec->timeoutSeconds} s");
         } catch (BlockedTarget) {
-            return CheckOutcome::down('Blocked target');
+            return CheckOutcome::down('Blocked by network policy');
         } catch (ConnectException) {
             return CheckOutcome::down('Connection failed: DNS resolution failed');
         } catch (Throwable $e) {

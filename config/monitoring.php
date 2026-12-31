@@ -51,6 +51,11 @@ return [
         ))),
         // Lets monitors reach the built-in cloud metadata endpoints (off by default).
         'allow_metadata' => (bool) env('CHECK_ALLOW_METADATA', false),
+        // Whether monitors and notification channels may reach private, loopback and other non-public networks:
+        // `allow` or `deny`; any other value denies. Unset: `deny` on a new instance, `allow` on one upgraded
+        // from a release without this setting (App\Monitoring\Net\PrivateNetworkMode). `deny` also blocks
+        // the metadata endpoints, whatever allow_metadata says.
+        'private_networks' => env('CHECK_PRIVATE_NETWORKS'),
     ],
 
     /*

@@ -44,7 +44,7 @@ final class OutboundHttp
         $policy = NetworkPolicy::forNotifications();
         foreach ($addresses as $address) {
             if (! $policy->allows($address)) {
-                throw new DeliveryFailure('Blocked target', permanent: true);
+                throw new DeliveryFailure('Blocked by network policy', permanent: true);
             }
         }
 
@@ -104,7 +104,7 @@ final class OutboundHttp
 
         // The connection must have gone to a vetted address, whatever the client resolved on its own.
         if ($primaryIp !== null && ! self::isVetted($primaryIp, $addresses)) {
-            throw new DeliveryFailure('Blocked target', permanent: true);
+            throw new DeliveryFailure('Blocked by network policy', permanent: true);
         }
 
         $status = $response->getStatusCode();

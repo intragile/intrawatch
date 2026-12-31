@@ -45,7 +45,7 @@ final class TlsChecker implements Checker
 
             return CheckOutcome::down("Timed out after {$timeout} s");
         } catch (BlockedTarget) {
-            return CheckOutcome::down('Blocked target');
+            return CheckOutcome::down('Blocked by network policy');
         } catch (TlsFailure $e) {
             return CheckOutcome::down($e->getMessage());
         } catch (ConnectException $e) {
