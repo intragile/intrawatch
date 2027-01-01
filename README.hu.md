@@ -343,12 +343,13 @@ memóriakorlátjának megadásánál ezeket tartsd külön:
   `memory_limit` értéke. Azt korlátozza, amennyit maga a PHP lefoglal, nem
   azt, amennyi memóriát a folyamat elfoglal.
 - **A folyamat memóriája (RSS).** A folyamat rezidens memóriája nagyobb a
-  heapnél. Az 1.4.2-es image tesztjeinkben egy websocket-flood az
-  alapértelmezett korláttal kb. 286 MB-ig vitte a Reverb-folyamatot, kb. 30
-  MB-tal a heap-korlát fölé (`64M`-mel kb. 96 MB-ig). A flood után az utolsó
-  Reverb-folyamat a következő újraindulásáig kb. 273 MB-on maradt, mert a PHP
-  nem adja vissza a memóriát a rendszernek; az élő frissítések közben
-  működtek. Ezek egy tesztkörnyezet mérései, nem garantált felső határok.
+  heapnél. Az 1.4.2-es kiadásjelöltek két tesztfutásában egy websocket-flood
+  az alapértelmezett korláttal kb. 285–286 MB-ig vitte a Reverb-folyamatot,
+  kb. 30 MB-tal a heap-korlát fölé (`64M`-mel kb. 96 MB-ig). A flood után az
+  utolsó Reverb-folyamat a következő újraindulásáig az egyik futásban kb.
+  200 MB-on, a másikban kb. 273 MB-on maradt, mert a PHP nem adja vissza a
+  memóriát a rendszernek; az élő frissítések közben működtek. Ezek egy
+  tesztkörnyezet mérései, nem garantált felső határok.
 - **Újraindítás.** Ha a heap eléri a korlátot, a PHP végzetes hibával leállítja
   a Reverbet, és a supervisord csak ezt a programot indítja újra. Az
   ellenőrzések, az értesítések és a webes felület tovább futnak; a kapcsolódó

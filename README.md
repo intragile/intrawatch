@@ -330,12 +330,13 @@ limit:
   of the Reverb process. It limits what PHP itself allocates, not the memory
   the process occupies.
 - **Process memory (RSS).** The resident memory of the process is higher than
-  the heap. In our tests of the 1.4.2 image, a websocket flood with the default
-  limit took the Reverb process to about 286 MB, roughly 30 MB above the heap
-  limit (with `64M`, about 96 MB). After the flood the last Reverb process
-  stayed at about 273 MB until its next restart, because PHP does not hand
-  memory back to the system; live updates kept working meanwhile. These are
-  measurements of one test setup, not guaranteed upper bounds.
+  the heap. In two test runs of 1.4.2 release candidates, a websocket flood
+  with the default limit took the Reverb process to about 285–286 MB, roughly
+  30 MB above the heap limit (with `64M`, about 96 MB). After the flood the
+  last Reverb process stayed at about 200 MB in one run and about 273 MB in
+  the other until its next restart, because PHP does not hand memory back to
+  the system; live updates kept working meanwhile. These are measurements of
+  one test setup, not guaranteed upper bounds.
 - **Restart.** When the heap limit is reached, PHP stops Reverb with a fatal
   error and supervisord restarts that program alone. Checks, notifications and
   the web interface keep running; connected browsers lose live updates for a
