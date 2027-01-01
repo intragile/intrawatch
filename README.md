@@ -54,7 +54,7 @@ setup wizard only work from that origin (anything else answers `400` with
 
 The image is published for `linux/amd64` and `linux/arm64` on the GitHub
 Container Registry (`ghcr.io/intragile/intrawatch`) and on Docker Hub
-(`intragile/intrawatch`), with the tags `1.4.1`, `1.4`, `1` and `latest`. Pin
+(`intragile/intrawatch`), with the tags `1.4.2`, `1.4`, `1` and `latest`. Pin
 a version tag (for example `:1.1`) to control when you upgrade. To build the
 image from source instead:
 
@@ -1169,8 +1169,8 @@ teams. In short:
 These are known and tracked; the documentation above describes the current
 behavior.
 
-- **External database outages stop the container** (fixed in 1.4.3): see the
-  healthcheck paragraph in [Quick start](#quick-start).
+- **External database outages stop the container** (to be fixed in 1.4.3):
+  see the healthcheck paragraph in [Quick start](#quick-start).
 - **Shard settings are not validated across hosts**: duplicated shards run
   every check twice and uncovered shards keep their monitors' last status
   without a warning (see [Check workers and scaling](#check-workers-and-scaling)).

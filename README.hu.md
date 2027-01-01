@@ -58,7 +58,7 @@ bejelentkezés és a beállítóvarázsló csak erről az originről működik (
 
 A kép `linux/amd64` és `linux/arm64` platformra elérhető a GitHub Container
 Registryben (`ghcr.io/intragile/intrawatch`) és a Docker Hubon
-(`intragile/intrawatch`), `1.4.1`, `1.4`, `1` és `latest` taggel. Rögzíts egy
+(`intragile/intrawatch`), `1.4.2`, `1.4`, `1` és `latest` taggel. Rögzíts egy
 verziótaget (például `:1.1`), ha te akarod eldönteni, mikor frissítesz. A képet
 forrásból is megépítheted:
 
@@ -1231,7 +1231,7 @@ internetre vagy csapatok között megosztasz. Röviden:
 Ezek ismertek és nyomon követettek; a fenti dokumentáció a jelenlegi
 viselkedést írja le.
 
-- **Egy külső adatbázis kiesése leállítja a konténert** (javítás az
+- **Egy külső adatbázis kiesése leállítja a konténert** (javítás várhatóan az
   1.4.3-ban): lásd a healthcheckről szóló bekezdést a
   [Gyors indítás](#gyors-indítás) részben.
 - **A shard-beállításokat a gépek között semmi nem ellenőrzi**: a duplikált
